@@ -21,6 +21,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -73,6 +74,10 @@ fun PdfReaderScreen(book: Book, viewModel: ReaderViewModel, onClose: () -> Unit)
     var pageImage by remember { mutableStateOf<ImageBitmap?>(null) }
     val scrollState = rememberScrollState()
 
+    // Learning mode: the notes of this book
+    val notes by remember(book.id) { viewModel.notesFor(book.id) }.collectAsState(initial = emptyList())
+    var showNotes by remember { mutableStateOf(false) }
+
     // Draw the page again every time the page number changes
     LaunchedEffect(renderer, currentPage) {
         if (renderer == null || pageCount == 0) return@LaunchedEffect
@@ -97,6 +102,7 @@ fun PdfReaderScreen(book: Book, viewModel: ReaderViewModel, onClose: () -> Unit)
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
+            TextButton(onClick = { showNotes = true }) { Text("Notes (${notes.size})") }
         }
 
         Box(
@@ -137,6 +143,21 @@ fun PdfReaderScreen(book: Book, viewModel: ReaderViewModel, onClose: () -> Unit)
                 }
             }
         }
+    }
+
+    if (showNotes) {
+        NotesDialog(
+            notes = notes,
+            currentPosition = currentPage.toLong(),
+            positionLabel = { "Page ${it + 1}" },
+            onAdd = { viewModel.addNote(book.id, currentPage.toLong(), it) },
+            onDelete = { viewModel.deleteNote(it) },
+            onJump = { note ->
+                pageIndex = note.position.toInt()
+                showNotes = false
+            },
+            onDismiss = { showNotes = false }
+        )
     }
 }
 

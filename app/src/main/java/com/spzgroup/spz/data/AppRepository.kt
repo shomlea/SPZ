@@ -25,6 +25,7 @@ class AppRepository(
     private val milestoneDao = database.milestoneDao()
     private val reminderDao = database.reminderDao()
 
+    private val noteDao = database.noteDao()
 
     val books: Flow<List<Book>> = bookDao.getAll()
     val bookCount: Flow<Int> = bookDao.count()
@@ -56,6 +57,18 @@ class AppRepository(
         reflectionDao.insert(Reflection(bookId = bookId, text = text, rating = rating))
     }
 
+
+    // --- Notes (learning mode) ---
+
+    fun notesFor(bookId: Long): Flow<List<Note>> = noteDao.getForBook(bookId)
+
+    suspend fun addNote(bookId: Long, position: Long, text: String) {
+        noteDao.insert(
+            Note(bookId = bookId, position = position, text = text, createdAt = System.currentTimeMillis())
+        )
+    }
+
+    suspend fun deleteNote(note: Note) = noteDao.delete(note)
 
     fun todayProgress(): Flow<DailyProgress?> = progressDao.observe(today())
 
