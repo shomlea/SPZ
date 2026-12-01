@@ -3,5 +3,7 @@
 
     <style name="Theme.SPZ" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/spz_background</item>
+        <!-- Amber for Android's own pop-ups, like the time picker -->
+        <item name="android:colorAccent">@color/spz_amber</item>
     </style>
 </resources>

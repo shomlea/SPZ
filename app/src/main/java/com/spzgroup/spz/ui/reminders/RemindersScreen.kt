@@ -10,19 +10,28 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -43,13 +52,19 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.spzgroup.spz.data.Reminder
 import com.spzgroup.spz.reminders.ReminderNotifications
+import com.spzgroup.spz.ui.components.Eyebrow
+import com.spzgroup.spz.ui.components.PillChoice
 import java.util.Locale
 
 private val DAY_LETTERS = listOf("M", "T", "W", "T", "F", "S", "S")
 private val DAY_NAMES = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
 @Composable
-fun RemindersScreen(viewModel: RemindersViewModel, modifier: Modifier = Modifier) {
+fun RemindersScreen(
+    viewModel: RemindersViewModel,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     val reminders by viewModel.reminders.collectAsState()
     val context = LocalContext.current
 
@@ -68,68 +83,95 @@ fun RemindersScreen(viewModel: RemindersViewModel, modifier: Modifier = Modifier
         }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(16.dp),
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("Reminders", style = MaterialTheme.typography.headlineMedium)
-
-        if (!notificationsAllowed) {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text("Notifications are off, so your reminders can't appear.")
-                    TextButton(onClick = askForNotifications) { Text("Allow notifications") }
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                }
+                Spacer(Modifier.width(4.dp))
+                Column {
+                    Eyebrow("Stay on track")
+                    Text("Reminders", style = MaterialTheme.typography.headlineMedium)
                 }
             }
         }
 
-        Button(
-            onClick = {
-                askForNotifications()
-                editing = Reminder(
-                    label = "Time to read",
-                    type = "READING",
-                    hour = 21,
-                    minute = 0,
-                    days = Reminder.EVERY_DAY
-                )
-            },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Add reminder")
+        if (!notificationsAllowed) {
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text("Notifications are off, so your reminders can't appear.")
+                        TextButton(onClick = askForNotifications) { Text("Allow notifications") }
+                    }
+                }
+            }
         }
 
-        // Shows a notification right away, so you can check that notifications work
-        OutlinedButton(
-            onClick = {
-                askForNotifications()
-                ReminderNotifications.showTest(context)
-            },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Send a test notification")
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = {
+                        askForNotifications()
+                        editing = Reminder(
+                            label = "Time to read",
+                            type = "READING",
+                            hour = 21,
+                            minute = 0,
+                            days = Reminder.EVERY_DAY
+                        )
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Add")
+                }
+
+                // Shows a notification right away, so you can check that notifications work
+                OutlinedButton(
+                    onClick = {
+                        askForNotifications()
+                        ReminderNotifications.showTest(context)
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                ) {
+                    Text("Test")
+                }
+            }
         }
 
         if (reminders.isEmpty()) {
-            Text("No reminders yet. Add one for your commute or before bed.")
-        }
-
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(reminders, key = { it.id }) { reminder ->
-                ReminderRow(
-                    reminder = reminder,
-                    onClick = { editing = reminder },
-                    onToggle = { enabled ->
-                        if (enabled) askForNotifications()
-                        viewModel.setEnabled(reminder, enabled)
-                    }
+            item {
+                Text(
+                    "No reminders yet. Add one for your commute or before bed.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp)
                 )
             }
+        }
+
+        items(reminders, key = { it.id }) { reminder ->
+            ReminderRow(
+                reminder = reminder,
+                onClick = { editing = reminder },
+                onToggle = { enabled ->
+                    if (enabled) askForNotifications()
+                    viewModel.setEnabled(reminder, enabled)
+                }
+            )
         }
     }
 
@@ -151,26 +193,65 @@ fun RemindersScreen(viewModel: RemindersViewModel, modifier: Modifier = Modifier
 
 @Composable
 private fun ReminderRow(reminder: Reminder, onClick: () -> Unit, onToggle: (Boolean) -> Unit) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-    ) {
+    // Turned-off reminders are drawn a bit faded
+    val timeColor = if (reminder.enabled) {
+        MaterialTheme.colorScheme.onSurface
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Card(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(20.dp)
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(formatClock(reminder.hour, reminder.minute), style = MaterialTheme.typography.headlineSmall)
-                Text(reminder.label)
+            Column(
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.weight(1f)
+            ) {
                 Text(
-                    "${typeLabel(reminder.type)} · ${daysLabel(reminder.days)}",
-                    style = MaterialTheme.typography.bodySmall
+                    formatClock(reminder.hour, reminder.minute),
+                    style = MaterialTheme.typography.displaySmall,
+                    color = timeColor
                 )
+                Text(reminder.label, style = MaterialTheme.typography.titleSmall)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    TypeTag(reminder.type)
+                    Text(
+                        daysLabel(reminder.days),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
             Switch(checked = reminder.enabled, onCheckedChange = onToggle)
         }
     }
+}
+
+// A small colored label: amber for reading, sage for listening
+@Composable
+private fun TypeTag(type: String) {
+    val isListening = type == "LISTENING"
+    val background = if (isListening) {
+        MaterialTheme.colorScheme.tertiaryContainer
+    } else {
+        MaterialTheme.colorScheme.primaryContainer
+    }
+    val textColor = if (isListening) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
+
+    Text(
+        typeLabel(type),
+        style = MaterialTheme.typography.labelMedium,
+        color = textColor,
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(background)
+            .padding(horizontal = 10.dp, vertical = 3.dp)
+    )
 }
 
 @Composable
@@ -193,7 +274,30 @@ private fun ReminderDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (reminder.id == 0L) "New reminder" else "Edit reminder") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                // A big clock. Tapping it opens Android's own time picker.
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.medium)
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .clickable {
+                            TimePickerDialog(context, { _, h, m ->
+                                hour = h
+                                minute = m
+                            }, hour, minute, true).show()
+                        }
+                        .padding(vertical = 12.dp)
+                ) {
+                    Text(formatClock(hour, minute), style = MaterialTheme.typography.displayMedium)
+                    Text(
+                        "Tap to change the time",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
                 OutlinedTextField(
                     value = label,
                     onValueChange = { label = it },
@@ -203,24 +307,11 @@ private fun ReminderDialog(
                 )
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TypeButton("Reading", type == "READING", Modifier.weight(1f)) { type = "READING" }
-                    TypeButton("Listening", type == "LISTENING", Modifier.weight(1f)) { type = "LISTENING" }
+                    PillChoice("Reading", type == "READING", Modifier.weight(1f)) { type = "READING" }
+                    PillChoice("Listening", type == "LISTENING", Modifier.weight(1f)) { type = "LISTENING" }
                 }
 
-                // Android's own clock picker
-                OutlinedButton(
-                    onClick = {
-                        TimePickerDialog(context, { _, h, m ->
-                            hour = h
-                            minute = m
-                        }, hour, minute, true).show()
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Time: ${formatClock(hour, minute)}")
-                }
-
-                Text("Days", style = MaterialTheme.typography.labelLarge)
+                Eyebrow("Days", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth()
@@ -272,15 +363,6 @@ private fun ReminderDialog(
             }
         }
     )
-}
-
-@Composable
-private fun TypeButton(text: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    if (selected) {
-        Button(onClick = onClick, modifier = modifier) { Text(text) }
-    } else {
-        OutlinedButton(onClick = onClick, modifier = modifier) { Text(text) }
-    }
 }
 
 // A small round button for one day of the week

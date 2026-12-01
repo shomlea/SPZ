@@ -16,54 +16,52 @@ import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.delay
 import java.util.Calendar
 
-// A warm amber tint, like the "night light" setting on phones
+// How strong the warm layer gets in the middle of the night
+private const val MAX_TINT = 0.2f
 private val WarmTint = Color(0xFFFF9800)
 
-// How strong the tint gets late at night. Higher would make the text hard to read.
-private const val MAX_TINT = 0.2f
-
-// Draws a warm layer over the whole app in the evening, to cut down on blue light.
-// The layer only draws, it doesn't catch any touches.
+// Puts a soft orange layer over the whole app in the evening and at night,
+// so the screen is easier on the eyes before sleep.
 @Composable
-fun CircadianFilter(content: @Composable () -> Unit) {
-    var warmth by remember { mutableFloatStateOf(warmthForNow()) }
+fun CircadianFilter(enabled: Boolean, content: @Composable () -> Unit) {
+    var hour by remember { mutableFloatStateOf(currentHour()) }
 
-    // Check the clock once a minute
+    // Check the clock once a minute, so the tint grows slowly through the evening
     LaunchedEffect(Unit) {
         while (true) {
+            hour = currentHour()
             delay(60_000)
-            warmth = warmthForNow()
         }
     }
 
-    // Change slowly instead of jumping
-    val shownWarmth by animateFloatAsState(targetValue = warmth, animationSpec = tween(3000))
+    val target = if (enabled) warmthAt(hour) * MAX_TINT else 0f
+    // Fades in and out when the switch on Home is flipped
+    val tint by animateFloatAsState(target, animationSpec = tween(600), label = "night filter")
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .drawWithContent {
                 drawContent()
-                if (shownWarmth > 0f) {
-                    drawRect(color = WarmTint, alpha = shownWarmth * MAX_TINT)
-                }
+                if (tint > 0f) drawRect(WarmTint.copy(alpha = tint))
             }
     ) {
         content()
     }
 }
 
-private fun warmthForNow(): Float {
-    val now = Calendar.getInstance()
-    val hour = now.get(Calendar.HOUR_OF_DAY) + now.get(Calendar.MINUTE) / 60f
-    return warmthAt(hour)
+// 0 during the day, 1 at night.
+// Grows from 17:00 to 21:00 and fades out from 5:00 to 7:00.
+fun warmthAt(hour: Float): Float = when {
+    hour < 5f -> 1f
+    hour < 7f -> (7f - hour) / 2f
+    hour < 17f -> 0f
+    hour < 21f -> (hour - 17f) / 4f
+    else -> 1f
 }
 
-// 0 = no tint (day), 1 = full tint (night). hour goes from 0 to 24, e.g. 18.5 = 18:30.
-fun warmthAt(hour: Float): Float = when {
-    hour < 5f -> 1f // night
-    hour < 7f -> 1f - (hour - 5f) / 2f // morning: fades out between 5:00 and 7:00
-    hour < 17f -> 0f // day
-    hour < 21f -> (hour - 17f) / 4f // evening: grows between 17:00 and 21:00
-    else -> 1f // night
+// The time right now as a number, so 19:30 becomes 19.5
+fun currentHour(): Float {
+    val now = Calendar.getInstance()
+    return now.get(Calendar.HOUR_OF_DAY) + now.get(Calendar.MINUTE) / 60f
 }
