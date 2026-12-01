@@ -65,13 +65,6 @@ fun HomeScreen(viewModel: HomeViewModel, modifier: Modifier = Modifier) {
         GoalCard(label = "Reading", minutes = state.readingMinutes, goal = state.readingGoal)
         GoalCard(label = "Listening", minutes = state.listeningMinutes, goal = state.listeningGoal)
 
-        OutlinedButton(
-            onClick = { viewModel.addReadingMinutes() },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Add 5 reading minutes")
-        }
-
         // --- Reading mode ---
         Text("Reading mode", style = MaterialTheme.typography.titleMedium)
         ReadingModeCard(
@@ -142,12 +135,7 @@ private fun ReadingModeCard(
                     Text("Stop")
                 }
             } else {
-                // Explain the rules up front, so a paused timer is not a surprise
-                Text(
-                    "Reading counts down only while a PDF or EPUB is open in the reader. " +
-                            "Listening counts down only while an audiobook is playing. " +
-                            "Both pause when you leave the app."
-                )
+                Text("Set a timer for your reading or listening session.")
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ChoiceButton("Reading", mode == FocusMode.READING, Modifier.weight(1f)) {
