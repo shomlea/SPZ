@@ -3,7 +3,9 @@ package com.spzgroup.spz.ui.home
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.spzgroup.spz.data.AppRepository
+import com.spzgroup.spz.data.DayStat
 import com.spzgroup.spz.data.Milestone
+import com.spzgroup.spz.data.ProgressStats
 import com.spzgroup.spz.timer.FocusMode
 import com.spzgroup.spz.timer.FocusTimer
 import com.spzgroup.spz.timer.FocusTimerState
@@ -18,7 +20,13 @@ data class HomeUiState(
     val readingMinutes: Int = 0,
     val listeningMinutes: Int = 0,
     val readingGoal: Int = 0, // 0 = no goal set
-    val listeningGoal: Int = 0
+    val listeningGoal: Int = 0,
+    // Statistics
+    val week: List<DayStat> = emptyList(),
+    val weekReadingMinutes: Int = 0,
+    val weekListeningMinutes: Int = 0,
+    val streakDays: Int = 0,
+    val booksStarted: Int = 0
 )
 
 class HomeViewModel(
@@ -26,27 +34,34 @@ class HomeViewModel(
     private val focusTimer: FocusTimer
 ) : ViewModel() {
 
-    // Merges the book count, today's progress and the daily goals into one state
+    // Merges everything the Home screen shows into one state
     val uiState: StateFlow<HomeUiState> =
         combine(
             repository.bookCount,
             repository.todayProgress(),
-            repository.milestones
-        ) { count, progress, milestones ->
+            repository.milestones,
+            repository.progressHistory,
+            repository.openedBookCount
+        ) { count, today, milestones, history, opened ->
+            val readingGoal = milestones.find { it.type == Milestone.READING }?.dailyGoalMinutes ?: 0
+            val listeningGoal = milestones.find { it.type == Milestone.LISTENING }?.dailyGoalMinutes ?: 0
+            val week = ProgressStats.lastSevenDays(history)
+
             HomeUiState(
                 bookCount = count,
-                readingMinutes = progress?.readingMinutes ?: 0,
-                listeningMinutes = progress?.listeningMinutes ?: 0,
-                readingGoal = milestones.find { it.type == Milestone.READING }?.dailyGoalMinutes ?: 0,
-                listeningGoal = milestones.find { it.type == Milestone.LISTENING }?.dailyGoalMinutes ?: 0
+                readingMinutes = today?.readingMinutes ?: 0,
+                listeningMinutes = today?.listeningMinutes ?: 0,
+                readingGoal = readingGoal,
+                listeningGoal = listeningGoal,
+                week = week,
+                weekReadingMinutes = week.sumOf { it.readingMinutes },
+                weekListeningMinutes = week.sumOf { it.listeningMinutes },
+                streakDays = ProgressStats.streak(history, readingGoal, listeningGoal),
+                booksStarted = opened
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), HomeUiState())
 
     val timerState: StateFlow<FocusTimerState> = focusTimer.state
-
-    fun addReadingMinutes() {
-        viewModelScope.launch { repository.addReadingMinutes(5) }
-    }
 
     fun setGoals(readingMinutes: Int, listeningMinutes: Int) {
         viewModelScope.launch {

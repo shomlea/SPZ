@@ -59,6 +59,12 @@ class AppRepository(
 
     fun todayProgress(): Flow<DailyProgress?> = progressDao.observe(today())
 
+
+    // --- Statistics ---
+
+    val progressHistory: Flow<List<DailyProgress>> = progressDao.getAll()
+    val openedBookCount: Flow<Int> = bookDao.countOpened()
+
     suspend fun addReadingMinutes(minutes: Int) = addMinutes(reading = minutes, listening = 0)
 
     suspend fun addListeningMinutes(minutes: Int) = addMinutes(reading = 0, listening = minutes)
