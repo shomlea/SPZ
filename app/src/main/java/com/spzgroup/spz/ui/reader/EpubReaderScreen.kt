@@ -15,6 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -37,6 +38,10 @@ fun EpubReaderScreen(book: Book, viewModel: ReaderViewModel, onClose: () -> Unit
     var textZoom by rememberSaveable { mutableIntStateOf(100) } // percent
 
     TrackReadingTime(viewModel)
+
+    // Learning mode: the notes of this book
+    val notes by remember(book.id) { viewModel.notesFor(book.id) }.collectAsState(initial = emptyList())
+    var showNotes by remember { mutableStateOf(false) }
 
     // Unzipping and parsing can take a moment, so it runs off the main thread
     LaunchedEffect(book.id) { chapters = viewModel.loadEpubChapters(book) }
@@ -68,6 +73,7 @@ fun EpubReaderScreen(book: Book, viewModel: ReaderViewModel, onClose: () -> Unit
             )
             TextButton(onClick = { textZoom = (textZoom - 10).coerceAtLeast(70) }) { Text("A-") }
             TextButton(onClick = { textZoom = (textZoom + 10).coerceAtMost(200) }) { Text("A+") }
+            TextButton(onClick = { showNotes = true }) { Text("Notes (${notes.size})") }
         }
 
         Box(
@@ -121,5 +127,20 @@ fun EpubReaderScreen(book: Book, viewModel: ReaderViewModel, onClose: () -> Unit
                 }
             }
         }
+    }
+
+    if (showNotes) {
+        NotesDialog(
+            notes = notes,
+            currentPosition = currentChapter.toLong(),
+            positionLabel = { "Chapter ${it + 1}" },
+            onAdd = { viewModel.addNote(book.id, currentChapter.toLong(), it) },
+            onDelete = { viewModel.deleteNote(it) },
+            onJump = { note ->
+                chapterIndex = note.position.toInt()
+                showNotes = false
+            },
+            onDismiss = { showNotes = false }
+        )
     }
 }

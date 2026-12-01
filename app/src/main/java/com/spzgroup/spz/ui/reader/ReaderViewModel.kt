@@ -4,8 +4,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.spzgroup.spz.data.AppRepository
 import com.spzgroup.spz.data.Book
+import com.spzgroup.spz.data.Note
 import com.spzgroup.spz.timer.FocusTimer
 import com.spzgroup.spz.timer.FocusTimerState
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import java.io.File
@@ -46,5 +48,17 @@ class ReaderViewModel(
             pendingMs -= minutes * 60_000L
             viewModelScope.launch { repository.addReadingMinutes(minutes) }
         }
+    }
+
+    // --- Notes (learning mode) ---
+
+    fun notesFor(bookId: Long): Flow<List<Note>> = repository.notesFor(bookId)
+
+    fun addNote(bookId: Long, position: Long, text: String) {
+        viewModelScope.launch { repository.addNote(bookId, position, text.trim()) }
+    }
+
+    fun deleteNote(note: Note) {
+        viewModelScope.launch { repository.deleteNote(note) }
     }
 }

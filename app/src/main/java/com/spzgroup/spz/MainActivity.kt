@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.SystemBarStyle
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
@@ -32,6 +33,7 @@ import com.spzgroup.spz.ui.player.PlayerViewModel
 import com.spzgroup.spz.ui.reader.ReaderRouter
 import com.spzgroup.spz.ui.reminders.RemindersScreen
 import com.spzgroup.spz.ui.reminders.RemindersViewModel
+import com.spzgroup.spz.ui.theme.CircadianFilter
 import com.spzgroup.spz.ui.theme.SPZTheme
 
 class MainActivity : ComponentActivity() {
@@ -40,13 +42,19 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-
+        // Light icons on a transparent bar, since the app is always dark
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        )
         val factory = AppViewModelFactory(app.repository, applicationContext, app.focusTimer)
 
         setContent {
             SPZTheme {
-                SPZApp(factory)
+                // Warmer colors in the evening, to go easy on the eyes
+                CircadianFilter {
+                    SPZApp(factory)
+                }
             }
         }
     }

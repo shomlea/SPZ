@@ -13,6 +13,10 @@ interface DailyProgressDao {
     @Query("SELECT * FROM daily_progress WHERE date = :date")
     fun observe(date: String): Flow<DailyProgress?>
 
+    // Every day with some activity, newest first. Used for the statistics.
+    @Query("SELECT * FROM daily_progress ORDER BY date DESC")
+    fun getAll(): Flow<List<DailyProgress>>
+
     @Query("SELECT * FROM daily_progress WHERE date = :date")
     suspend fun get(date: String): DailyProgress?
 

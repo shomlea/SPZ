@@ -15,6 +15,10 @@ interface BookDao {
     @Query("SELECT COUNT(*) FROM books")
     fun count(): Flow<Int>
 
+    // Books the user has opened at least once
+    @Query("SELECT COUNT(*) FROM books WHERE lastOpenedAt > 0")
+    fun countOpened(): Flow<Int>
+
     @Query("SELECT * FROM books WHERE id = :bookId")
     suspend fun getById(bookId: Long): Book?
 

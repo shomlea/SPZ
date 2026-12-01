@@ -1,11 +1,17 @@
 package com.spzgroup.spz.ui.home
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -26,7 +32,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.spzgroup.spz.data.DayStat
 import com.spzgroup.spz.timer.FocusMode
 import com.spzgroup.spz.timer.FocusTimerState
 import com.spzgroup.spz.ui.formatTime
@@ -65,12 +74,9 @@ fun HomeScreen(viewModel: HomeViewModel, modifier: Modifier = Modifier) {
         GoalCard(label = "Reading", minutes = state.readingMinutes, goal = state.readingGoal)
         GoalCard(label = "Listening", minutes = state.listeningMinutes, goal = state.listeningGoal)
 
-        OutlinedButton(
-            onClick = { viewModel.addReadingMinutes() },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Add 5 reading minutes")
-        }
+        // --- Statistics ---
+        Text("This week", style = MaterialTheme.typography.titleMedium)
+        WeekCard(state)
 
         // --- Reading mode ---
         Text("Reading mode", style = MaterialTheme.typography.titleMedium)
@@ -119,6 +125,91 @@ private fun GoalCard(label: String, minutes: Int, goal: Int) {
 }
 
 @Composable
+private fun WeekCard(state: HomeUiState) {
+    val readingColor = MaterialTheme.colorScheme.primary
+    val listeningColor = MaterialTheme.colorScheme.tertiary
+
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            WeekChart(state.week, readingColor, listeningColor)
+
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                LegendItem(readingColor, "Reading")
+                LegendItem(listeningColor, "Listening")
+            }
+
+            Text("${state.weekReadingMinutes} min reading · ${state.weekListeningMinutes} min listening")
+
+            val streakText = when (state.streakDays) {
+                0 -> "No streak yet. Reach a daily goal to start one."
+                1 -> "1 day in a row with a goal reached"
+                else -> "${state.streakDays} days in a row with a goal reached"
+            }
+            Text(streakText, style = MaterialTheme.typography.titleSmall)
+
+            Text("Books started: ${state.booksStarted}")
+        }
+    }
+}
+
+// A simple bar chart: one bar per day, listening stacked on top of reading
+@Composable
+private fun WeekChart(week: List<DayStat>, readingColor: Color, listeningColor: Color) {
+    // The busiest day gets the tallest bar, the others are scaled to it
+    val maxMinutes = (week.maxOfOrNull { it.readingMinutes + it.listeningMinutes } ?: 0).coerceAtLeast(1)
+
+    Row(
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.Bottom,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(150.dp)
+    ) {
+        week.forEach { day ->
+            val total = day.readingMinutes + day.listeningMinutes
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Bottom,
+                modifier = Modifier.fillMaxHeight()
+            ) {
+                Text(if (total > 0) "$total" else "", style = MaterialTheme.typography.labelSmall)
+                Box(
+                    modifier = Modifier
+                        .width(20.dp)
+                        .height(barHeight(day.listeningMinutes, maxMinutes))
+                        .background(listeningColor)
+                )
+                Box(
+                    modifier = Modifier
+                        .width(20.dp)
+                        .height(barHeight(day.readingMinutes, maxMinutes))
+                        .background(readingColor)
+                )
+                Text(day.dayLabel, style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+}
+
+// The tallest bar is 100 dp high
+private fun barHeight(minutes: Int, maxMinutes: Int): Dp = (100f * minutes / maxMinutes).dp
+
+@Composable
+private fun LegendItem(color: Color, label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .size(12.dp)
+                .background(color)
+        )
+        Text(label, modifier = Modifier.padding(start = 6.dp))
+    }
+}
+
+@Composable
 private fun ReadingModeCard(
     timer: FocusTimerState,
     onStart: (FocusMode, Int) -> Unit,
@@ -142,12 +233,7 @@ private fun ReadingModeCard(
                     Text("Stop")
                 }
             } else {
-                // Explain the rules up front, so a paused timer is not a surprise
-                Text(
-                    "Reading counts down only while a PDF or EPUB is open in the reader. " +
-                            "Listening counts down only while an audiobook is playing. " +
-                            "Both pause when you leave the app."
-                )
+                Text("Set a timer for your reading or listening session.")
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ChoiceButton("Reading", mode == FocusMode.READING, Modifier.weight(1f)) {
