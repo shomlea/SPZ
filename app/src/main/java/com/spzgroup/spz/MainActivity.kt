@@ -32,6 +32,7 @@ import com.spzgroup.spz.ui.player.PlayerViewModel
 import com.spzgroup.spz.ui.reader.ReaderRouter
 import com.spzgroup.spz.ui.reminders.RemindersScreen
 import com.spzgroup.spz.ui.reminders.RemindersViewModel
+import com.spzgroup.spz.ui.theme.CircadianFilter
 import com.spzgroup.spz.ui.theme.SPZTheme
 
 class MainActivity : ComponentActivity() {
@@ -46,7 +47,10 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             SPZTheme {
-                SPZApp(factory)
+                // Warmer colors in the evening, to go easy on the eyes
+                CircadianFilter {
+                    SPZApp(factory)
+                }
             }
         }
     }

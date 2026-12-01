@@ -12,6 +12,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -132,6 +133,15 @@ fun AudioPlayerScreen(book: Book, factory: AppViewModelFactory, onClose: () -> U
             onChange = { viewModel.setSleepTimer(it) }
         )
 
+        Spacer(modifier = Modifier.height(16.dp))
+
+        FlipToPauseSection(
+            enabled = state.flipToPause,
+            available = state.flipAvailable,
+            pausedByFlip = state.pausedByFlip,
+            onChange = { viewModel.setFlipToPause(it) }
+        )
+
         Spacer(modifier = Modifier.weight(1f))
     }
 }
@@ -156,6 +166,39 @@ private fun SleepTimerSection(
             minutes > 0 -> Text(
                 text = "Pauses after $minutes min without touching the screen " +
                         "(${formatTime(remainingMs)} left)",
+                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+    }
+}
+
+@Composable
+private fun FlipToPauseSection(
+    enabled: Boolean,
+    available: Boolean,
+    pausedByFlip: Boolean,
+    onChange: (Boolean) -> Unit
+) {
+    if (!available) {
+        Text(
+            "Flip to pause needs a motion sensor, and this phone doesn't have one.",
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.bodySmall
+        )
+        return
+    }
+
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Flip to pause", modifier = Modifier.padding(end = 12.dp))
+            Switch(checked = enabled, onCheckedChange = onChange)
+        }
+
+        when {
+            pausedByFlip -> Text("Paused because the phone is face down.")
+            enabled -> Text(
+                "Turn the phone face down to pause the audiobook.",
                 textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.bodySmall
             )

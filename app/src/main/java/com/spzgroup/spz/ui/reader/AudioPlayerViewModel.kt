@@ -11,6 +11,7 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import com.spzgroup.spz.data.AppRepository
 import com.spzgroup.spz.data.Book
+import com.spzgroup.spz.sensors.FlipDetector
 import com.spzgroup.spz.timer.FocusTimer
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -29,7 +30,10 @@ data class AudioUiState(
     val error: Boolean = false,
     val sleepMinutes: Int = 0, // 0 = sleep timer off
     val sleepRemainingMs: Long = 0, // time left without activity before the audio pauses
-    val pausedBySleepTimer: Boolean = false
+    val pausedBySleepTimer: Boolean = false,
+    val flipToPause: Boolean = true, // pause when the phone is placed face down
+    val flipAvailable: Boolean = true, // false if the phone has no accelerometer
+    val pausedByFlip: Boolean = false
 )
 
 // Owns the ExoPlayer, so the audio does not depend on the screen being drawn.
@@ -50,7 +54,10 @@ class AudioPlayerViewModel(
     // Sleep timer: how long the audio has been playing without the user touching the screen
     private var idleMs = 0L
 
-    private val _uiState = MutableStateFlow(AudioUiState())
+    // Flip-to-pause: the accelerometer tells us when the phone lies face down
+    private val flipDetector = FlipDetector(appContext) { onPhoneFaceDown() }
+
+    private val _uiState = MutableStateFlow(AudioUiState(flipAvailable = flipDetector.isAvailable))
     val uiState: StateFlow<AudioUiState> = _uiState.asStateFlow()
 
     init {
@@ -60,7 +67,7 @@ class AudioPlayerViewModel(
                 // The reading-mode timer needs to know when the audio stops
                 focusTimer.setAudioState(screenOpen, isPlaying)
                 if (isPlaying) {
-                    _uiState.update { it.copy(pausedBySleepTimer = false) }
+                    _uiState.update { it.copy(pausedBySleepTimer = false, pausedByFlip = false) }
                 } else {
                     saveProgress()
                 }
@@ -96,13 +103,15 @@ class AudioPlayerViewModel(
                     positionMs = start,
                     durationMs = book.totalUnits,
                     error = false,
-                    pausedBySleepTimer = false
+                    pausedBySleepTimer = false,
+                    pausedByFlip = false
                 )
             }
         }
         screenOpen = true
         idleMs = 0
         focusTimer.setAudioState(screenOpen = true, playing = player.isPlaying)
+        if (_uiState.value.flipToPause) flipDetector.start()
         startTicker()
     }
 
@@ -143,9 +152,23 @@ class AudioPlayerViewModel(
         idleMs = 0
     }
 
+    fun setFlipToPause(enabled: Boolean) {
+        _uiState.update { it.copy(flipToPause = enabled) }
+        // The sensor only runs while it is needed, to save battery
+        if (enabled && screenOpen) flipDetector.start() else flipDetector.stop()
+    }
+
+    private fun onPhoneFaceDown() {
+        if (player.isPlaying) {
+            player.pause()
+            _uiState.update { it.copy(pausedByFlip = true) }
+        }
+    }
+
     // Called when the player screen is left: pause, save the position, count listening time
     fun close() {
         player.pause()
+        flipDetector.stop()
         tickerJob?.cancel()
         screenOpen = false
         idleMs = 0
@@ -211,6 +234,7 @@ class AudioPlayerViewModel(
     }
 
     override fun onCleared() {
+        flipDetector.stop()
         player.release()
     }
 }
