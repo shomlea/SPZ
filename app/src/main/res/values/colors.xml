@@ -8,4 +8,5 @@
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
     <color name="spz_background">#FF14120F</color>
+    <color name="spz_amber">#FFE8A25F</color>
 </resources>

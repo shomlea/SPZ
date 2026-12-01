@@ -14,6 +14,14 @@ fun Book.progressLabel(): String {
     }
 }
 
+// How far along the book is, from 0 to 1, for progress bars
+fun Book.progressFraction(): Float {
+    if (totalUnits <= 0) return 0f
+    // Pages and chapters start from 0, so page 0 already counts as one page read
+    val done = if (format == "AUDIO") position else position + 1
+    return (done.toFloat() / totalUnits).coerceIn(0f, 1f)
+}
+
 // 75000 ms -> "1:15", 3725000 ms -> "1:02:05"
 fun formatTime(ms: Long): String {
     val totalSeconds = ms / 1000
