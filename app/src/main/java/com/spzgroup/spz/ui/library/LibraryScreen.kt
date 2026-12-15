@@ -6,19 +6,29 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -34,14 +44,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.spzgroup.spz.data.Book
 import com.spzgroup.spz.data.Reflection
+import com.spzgroup.spz.ui.components.BookThumb
+import com.spzgroup.spz.ui.components.ScreenHeader
+import com.spzgroup.spz.ui.components.SectionHeader
+import com.spzgroup.spz.ui.isAudio
+import com.spzgroup.spz.ui.kindLabel
+import com.spzgroup.spz.ui.libraryLabel
 import com.spzgroup.spz.ui.progressLabel
 
 // Files the picker offers. Generic data is included because some phones
 // report EPUB files that way; unsupported files are rejected after picking.
-private val BOOK_MIME_TYPES = arrayOf(
+private val MEDIA_MIME_TYPES = arrayOf(
     "application/pdf",
     "application/epub+zip",
     "audio/*",
@@ -58,12 +75,24 @@ fun LibraryScreen(
     val selectedBook by viewModel.selectedBook.collectAsState()
     val reflections by viewModel.reflections.collectAsState()
     val message by viewModel.message.collectAsState()
+    val importing by viewModel.importing.collectAsState()
     val context = LocalContext.current
+
+    // The title waiting for the user to confirm "Delete?", or null
+    var bookToDelete by remember { mutableStateOf<Book?>(null) }
 
     // System file picker. No storage permission is needed for this.
     val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) viewModel.importBook(uri)
     }
+
+    // The same picker, used by "Find file" for a missing title
+    val findFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        viewModel.finishRelink(uri)
+    }
+
+    // Check the files every time the Library is shown
+    LaunchedEffect(Unit) { viewModel.refreshAvailability() }
 
     LaunchedEffect(message) {
         message?.let {
@@ -72,42 +101,87 @@ fun LibraryScreen(
         }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(16.dp),
+    val available = books.filter { !it.missing }
+    val missing = books.filter { it.missing }
+    val ebooks = available.count { !it.isAudio() }
+    val audiobooks = available.count { it.isAudio() }
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("Your library", style = MaterialTheme.typography.headlineMedium)
-
-        Button(
-            onClick = { pickFile.launch(BOOK_MIME_TYPES) },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Add book")
+        item {
+            ScreenHeader(
+                eyebrow = "Your collection",
+                title = "Library",
+                subtitle = libraryLabel(ebooks, audiobooks).ifEmpty { "Nothing here yet" }
+            )
         }
 
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(books, key = { it.id }) { book ->
-                // Tap the card to open the book, tap "Details" for reflections and delete
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onOpenBook(book.id) }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(book.title, style = MaterialTheme.typography.titleMedium)
-                            Text(bookDetails(book))
-                        }
-                        TextButton(onClick = { viewModel.selectBook(book) }) {
-                            Text("Details")
-                        }
-                    }
+        item {
+            Button(
+                onClick = { pickFile.launch(MEDIA_MIME_TYPES) },
+                enabled = !importing,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp)
+                    .height(52.dp)
+            ) {
+                if (importing) {
+                    // Copying a big audiobook can take a few seconds
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text("Adding…")
+                } else {
+                    Icon(Icons.Rounded.Add, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Add media")
                 }
+            }
+        }
+
+        if (available.isEmpty() && missing.isEmpty()) {
+            item {
+                Text(
+                    "Tap \"Add media\" to add a PDF, an EPUB or an audiobook from your phone.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+            }
+        }
+
+        // Tap a card to open the title, tap "Details" for reflections and delete
+        items(available, key = { it.id }) { book ->
+            BookRow(
+                book = book,
+                onOpen = { onOpenBook(book.id) },
+                onDetails = { viewModel.selectBook(book) }
+            )
+        }
+
+        if (missing.isNotEmpty()) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SectionHeader("File not found")
+                    Text(
+                        "These files are no longer on your phone. Find them again to keep their " +
+                                "progress, notes and reflections, or remove them.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            items(missing, key = { it.id }) { book ->
+                MissingBookRow(
+                    book = book,
+                    onFind = {
+                        viewModel.startRelink(book)
+                        findFile.launch(mimeTypesFor(book))
+                    },
+                    onRemove = { bookToDelete = book }
+                )
             }
         }
     }
@@ -117,19 +191,115 @@ fun LibraryScreen(
             book = book,
             reflections = reflections,
             onSave = { text, rating -> viewModel.saveReflection(text, rating) },
-            onDelete = { viewModel.deleteSelectedBook() },
+            onDelete = { bookToDelete = book },
             onClose = { viewModel.selectBook(null) }
+        )
+    }
+
+    // The second dialog: nothing is deleted until the user confirms
+    bookToDelete?.let { book ->
+        ConfirmDeleteDialog(
+            book = book,
+            onConfirm = {
+                viewModel.deleteBook(book)
+                bookToDelete = null
+            },
+            onDismiss = { bookToDelete = null }
         )
     }
 }
 
-// "Author · PDF · Page 3 of 120", skipping the parts that are empty
+@Composable
+private fun BookRow(book: Book, onOpen: () -> Unit, onDetails: () -> Unit) {
+    Card(onClick = onOpen, modifier = Modifier.fillMaxWidth()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 4.dp)
+        ) {
+            BookThumb(
+                title = book.title,
+                isAudio = book.isAudio(),
+                modifier = Modifier.size(width = 48.dp, height = 68.dp)
+            )
+            Spacer(Modifier.width(14.dp))
+            Column(
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(
+                    book.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    bookDetails(book),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            TextButton(onClick = onDetails) { Text("Details") }
+        }
+    }
+}
+
+// A title whose file is gone: greyed out, with "Find file" and "Remove"
+@Composable
+private fun MissingBookRow(book: Book, onFind: () -> Unit, onRemove: () -> Unit) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(start = 12.dp, top = 12.dp, end = 4.dp, bottom = 4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BookThumb(
+                    title = book.title,
+                    isAudio = book.isAudio(),
+                    modifier = Modifier.size(width = 48.dp, height = 68.dp)
+                )
+                Spacer(Modifier.width(14.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
+                    Text(
+                        book.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        "File not found",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+            Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                TextButton(onClick = onFind) { Text("Find file") }
+                TextButton(
+                    onClick = onRemove,
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("Remove")
+                }
+            }
+        }
+    }
+}
+
+// "Rob Walker · PDF · Page 3 of 120", skipping the parts that are empty
 private fun bookDetails(book: Book): String =
     listOf(
         book.author.ifEmpty { "Unknown author" },
-        book.format.ifEmpty { book.mediaType },
+        if (book.isAudio()) "Audiobook" else book.format,
         book.progressLabel()
     ).filter { it.isNotEmpty() }.joinToString(" · ")
+
+// "Find file" only offers files of the same kind as the missing one
+private fun mimeTypesFor(book: Book): Array<String> = when (book.format) {
+    "PDF" -> arrayOf("application/pdf", "application/octet-stream")
+    "EPUB" -> arrayOf("application/epub+zip", "application/octet-stream")
+    else -> arrayOf("audio/*", "application/octet-stream")
+}
 
 @Composable
 private fun ReflectionDialog(
@@ -148,7 +318,7 @@ private fun ReflectionDialog(
         title = { Text(book.title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("How did this book stay with you?")
+                Text("How did this ${book.kindLabel()} stay with you?")
 
                 // Tap a star to set the rating
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -196,16 +366,42 @@ private fun ReflectionDialog(
         },
         dismissButton = {
             Row {
+                // "Delete book" or "Delete audiobook". It only asks, the next dialog deletes.
                 TextButton(
                     onClick = onDelete,
                     colors = ButtonDefaults.textButtonColors(
                         contentColor = MaterialTheme.colorScheme.error
                     )
                 ) {
-                    Text("Delete book")
+                    Text("Delete ${book.kindLabel()}")
                 }
                 TextButton(onClick = onClose) { Text("Close") }
             }
+        }
+    )
+}
+
+@Composable
+private fun ConfirmDeleteDialog(book: Book, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Delete \"${book.title}\"?") },
+        text = {
+            Text(
+                "This ${book.kindLabel()} will be removed from your library, together with its " +
+                        "notes and reflections. The original file on your phone is not affected."
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onConfirm,
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+            ) {
+                Text("Delete")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
         }
     )
 }

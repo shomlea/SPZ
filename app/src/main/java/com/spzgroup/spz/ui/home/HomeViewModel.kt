@@ -21,7 +21,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 data class HomeUiState(
-    val bookCount: Int = 0,
+    val ebookCount: Int = 0,
+    val audiobookCount: Int = 0,
     val readingMinutes: Int = 0,
     val listeningMinutes: Int = 0,
     val readingGoal: Int = 0, // 0 = no goal set
@@ -31,7 +32,7 @@ data class HomeUiState(
     val weekReadingMinutes: Int = 0,
     val weekListeningMinutes: Int = 0,
     val streakDays: Int = 0,
-    val booksStarted: Int = 0
+    val titlesStarted: Int = 0
 )
 
 // What the reminders card on Home shows
@@ -48,21 +49,28 @@ class HomeViewModel(
     private val settings: AppSettings
 ) : ViewModel() {
 
+    // Books and audiobooks are counted apart: "1 book · 1 audiobook"
+    private val libraryCounts =
+        combine(repository.ebookCount, repository.audiobookCount) { ebooks, audiobooks ->
+            ebooks to audiobooks
+        }
+
     // Merges everything about today and this week into one state
     val uiState: StateFlow<HomeUiState> =
         combine(
-            repository.bookCount,
+            libraryCounts,
             repository.todayProgress(),
             repository.milestones,
             repository.progressHistory,
             repository.openedBookCount
-        ) { count, today, milestones, history, opened ->
+        ) { counts, today, milestones, history, opened ->
             val readingGoal = milestones.find { it.type == Milestone.READING }?.dailyGoalMinutes ?: 0
             val listeningGoal = milestones.find { it.type == Milestone.LISTENING }?.dailyGoalMinutes ?: 0
             val week = ProgressStats.lastSevenDays(history)
 
             HomeUiState(
-                bookCount = count,
+                ebookCount = counts.first,
+                audiobookCount = counts.second,
                 readingMinutes = today?.readingMinutes ?: 0,
                 listeningMinutes = today?.listeningMinutes ?: 0,
                 readingGoal = readingGoal,
@@ -71,7 +79,7 @@ class HomeViewModel(
                 weekReadingMinutes = week.sumOf { it.readingMinutes },
                 weekListeningMinutes = week.sumOf { it.listeningMinutes },
                 streakDays = ProgressStats.streak(history, readingGoal, listeningGoal),
-                booksStarted = opened
+                titlesStarted = opened
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), HomeUiState())
 
@@ -84,9 +92,41 @@ class HomeViewModel(
             .map { summarize(it) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ReminderSummary())
 
+    // --- Night filter ---
+
     val nightFilter: StateFlow<Boolean> = settings.nightFilter
+    val nightIntensity: StateFlow<Float> = settings.nightIntensity
+    val nightPreview: StateFlow<Boolean> = settings.nightPreview
+
+    fun setNightFilter(on: Boolean) = settings.setNightFilter(on)
+
+    fun setNightIntensity(value: Float) = settings.setNightIntensity(value)
+
+    fun setNightPreview(on: Boolean) = settings.setNightPreview(on)
+
+    // --- Focus mode ---
 
     val timerState: StateFlow<FocusTimerState> = focusTimer.state
+
+    // The choices on the card are kept here, so they survive switching tabs and rotating
+    val focusMode: StateFlow<FocusMode> =
+        settings.focusMode
+            .map { if (it == FocusMode.LISTENING.name) FocusMode.LISTENING else FocusMode.READING }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, FocusMode.READING)
+
+    val focusMinutes: StateFlow<Int> = settings.focusMinutes
+
+    fun setFocusMode(mode: FocusMode) = settings.setFocusMode(mode.name)
+
+    fun setFocusMinutes(minutes: Int) = settings.setFocusMinutes(minutes)
+
+    fun startTimer() = focusTimer.start(focusMode.value, focusMinutes.value)
+
+    fun stopTimer() = focusTimer.stop()
+
+    fun dismissTimerPopup() = focusTimer.dismissFinished()
+
+    // --- Daily goals ---
 
     fun setGoals(readingMinutes: Int, listeningMinutes: Int) {
         viewModelScope.launch {
@@ -94,14 +134,6 @@ class HomeViewModel(
             repository.setDailyGoal(Milestone.LISTENING, listeningMinutes)
         }
     }
-
-    fun setNightFilter(on: Boolean) = settings.setNightFilter(on)
-
-    fun startTimer(mode: FocusMode, minutes: Int) = focusTimer.start(mode, minutes)
-
-    fun stopTimer() = focusTimer.stop()
-
-    fun dismissTimerPopup() = focusTimer.dismissFinished()
 
     // Finds the enabled reminder that will ring first
     private fun summarize(reminders: List<Reminder>): ReminderSummary {

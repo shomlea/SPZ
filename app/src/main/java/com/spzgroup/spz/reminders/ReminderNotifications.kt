@@ -20,7 +20,6 @@ object ReminderNotifications {
     // A channel's importance can't be changed later, so the louder channel gets a new id
     private const val CHANNEL_ID = "reading_reminders"
     private const val OLD_CHANNEL_ID = "reminders"
-    private const val TEST_NOTIFICATION_ID = 999_999
 
     // Android 8+ needs a channel before showing notifications. Creating it twice is harmless.
     fun createChannel(context: Context) {
@@ -50,11 +49,6 @@ object ReminderNotifications {
             "Time to read a few pages"
         }
         notify(context, reminder.id.toInt(), reminder.label.ifBlank { "SPZ reminder" }, text)
-    }
-
-    // Shows a notification right away, to check that notifications work
-    fun showTest(context: Context) {
-        notify(context, TEST_NOTIFICATION_ID, "Test reminder", "Notifications are working")
     }
 
     private fun notify(context: Context, id: Int, title: String, text: String) {

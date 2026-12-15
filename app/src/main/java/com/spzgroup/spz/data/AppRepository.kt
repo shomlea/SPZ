@@ -5,7 +5,12 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import com.spzgroup.spz.reminders.ReminderScheduler
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
@@ -13,7 +18,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-enum class ImportResult { SUCCESS, DUPLICATE, UNSUPPORTED, FAILED }
+enum class ImportResult { SUCCESS, DUPLICATE, UNSUPPORTED, WRONG_FORMAT, FAILED }
 
 class AppRepository(
     database: AppDatabase,
@@ -24,11 +29,13 @@ class AppRepository(
     private val progressDao = database.dailyProgressDao()
     private val milestoneDao = database.milestoneDao()
     private val reminderDao = database.reminderDao()
-
     private val noteDao = database.noteDao()
 
+    // --- Books and audiobooks ---
+
     val books: Flow<List<Book>> = bookDao.getAll()
-    val bookCount: Flow<Int> = bookDao.count()
+    val ebookCount: Flow<Int> = bookDao.countByType(Book.EBOOK)
+    val audiobookCount: Flow<Int> = bookDao.countByType(Book.AUDIOBOOK)
     val lastOpenedBook: Flow<Book?> = bookDao.getLastOpened()
 
     suspend fun getBook(bookId: Long): Book? = bookDao.getById(bookId)
@@ -50,15 +57,48 @@ class AppRepository(
         }
     }
 
+    // --- Missing files ---
+
+    // Checks every book's file and marks the ones that are gone.
+    // Called when the app comes to the front and when the Library opens.
+    suspend fun refreshAvailability() = withContext(Dispatchers.IO) {
+        bookDao.getAllOnce().forEach { checkAvailable(it) }
+    }
+
+    // Returns true if the book's file is on the phone, and saves the answer
+    suspend fun checkAvailable(book: Book): Boolean = withContext(Dispatchers.IO) {
+        val available = book.filePath.isNotEmpty() && File(book.filePath).exists()
+        // Only write when something changed, so the screens don't redraw for nothing
+        if (book.missing == available) {
+            bookDao.setMissing(book.id, !available)
+        }
+        available
+    }
+
+    // "Find file": gives a missing book a new file and keeps its progress, notes and reflections
+    suspend fun relinkBook(book: Book, uri: Uri): ImportResult = withContext(Dispatchers.IO) {
+        val fileName = (getFileName(uri) ?: book.title).replace("/", "_")
+        val format = detectFormat(fileName) ?: return@withContext ImportResult.UNSUPPORTED
+        if (format != book.format) return@withContext ImportResult.WRONG_FORMAT
+
+        val newFile = copyIntoApp(uri, fileName) ?: return@withContext ImportResult.FAILED
+
+        // The old copy (if any) and the old unzipped EPUB are not needed anymore
+        if (book.filePath.isNotEmpty()) {
+            File(book.filePath).delete()
+            epubFolder(book).deleteRecursively()
+        }
+        bookDao.updateFile(book.id, newFile.absolutePath, newFile.length())
+        ImportResult.SUCCESS
+    }
+
+    // --- Reflections and notes ---
 
     fun reflectionsFor(bookId: Long): Flow<List<Reflection>> = reflectionDao.getForBook(bookId)
 
     suspend fun addReflection(bookId: Long, text: String, rating: Int) {
         reflectionDao.insert(Reflection(bookId = bookId, text = text, rating = rating))
     }
-
-
-    // --- Notes (learning mode) ---
 
     fun notesFor(bookId: Long): Flow<List<Note>> = noteDao.getForBook(bookId)
 
@@ -70,10 +110,18 @@ class AppRepository(
 
     suspend fun deleteNote(note: Note) = noteDao.delete(note)
 
-    fun todayProgress(): Flow<DailyProgress?> = progressDao.observe(today())
+    // --- Daily progress and statistics ---
 
+    // Today's date, checked once a minute, so Home moves on to the new day after midnight
+    private val todayDate: Flow<String> = flow {
+        while (true) {
+            emit(today())
+            delay(60_000)
+        }
+    }.distinctUntilChanged()
 
-    // --- Statistics ---
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun todayProgress(): Flow<DailyProgress?> = todayDate.flatMapLatest { progressDao.observe(it) }
 
     val progressHistory: Flow<List<DailyProgress>> = progressDao.getAll()
     val openedBookCount: Flow<Int> = bookDao.countOpened()
@@ -102,12 +150,14 @@ class AppRepository(
     private fun today(): String =
         SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 
+    // --- Daily goals ---
 
     val milestones: Flow<List<Milestone>> = milestoneDao.getAll()
 
     suspend fun setDailyGoal(type: String, minutes: Int) =
         milestoneDao.save(Milestone(type = type, dailyGoalMinutes = minutes))
 
+    // --- Reminders ---
 
     val reminders: Flow<List<Reminder>> = reminderDao.getAll()
 
@@ -132,6 +182,8 @@ class AppRepository(
         reminderDao.getAllOnce().forEach { ReminderScheduler.schedule(context, it) }
     }
 
+    // --- Files ---
+
     suspend fun loadEpubChapters(book: Book): List<File> = withContext(Dispatchers.IO) {
         try {
             EpubReader.open(File(book.filePath), epubFolder(book))
@@ -142,27 +194,13 @@ class AppRepository(
 
     private fun epubFolder(book: Book) = File(context.filesDir, "epub/${File(book.filePath).name}")
 
-
     suspend fun importBook(uri: Uri): ImportResult = withContext(Dispatchers.IO) {
-        val resolver = context.contentResolver
-        val fileName = (getFileName(uri) ?: "Unknown book").replace("/", "_")
+        val fileName = (getFileName(uri) ?: "Unknown title").replace("/", "_")
         val title = fileName.substringBeforeLast(".")
         val format = detectFormat(fileName) ?: return@withContext ImportResult.UNSUPPORTED
-        val mediaType = if (format == "AUDIO") "AUDIOBOOK" else "EBOOK"
+        val mediaType = if (format == "AUDIO") Book.AUDIOBOOK else Book.EBOOK
 
-        val booksDir = File(context.filesDir, "books")
-        booksDir.mkdirs()
-        val target = File(booksDir, "${System.currentTimeMillis()}_$fileName")
-
-        try {
-            val input = resolver.openInputStream(uri) ?: return@withContext ImportResult.FAILED
-            input.use { source ->
-                FileOutputStream(target).use { output -> source.copyTo(output) }
-            }
-        } catch (e: Exception) {
-            target.delete()
-            return@withContext ImportResult.FAILED
-        }
+        val target = copyIntoApp(uri, fileName) ?: return@withContext ImportResult.FAILED
 
         val size = target.length()
         if (bookDao.findByTitleAndSize(title, size) != null) {
@@ -187,6 +225,24 @@ class AppRepository(
         }
     }
 
+    // Copies the picked file into filesDir/books. Returns null if the copy failed.
+    private fun copyIntoApp(uri: Uri, fileName: String): File? {
+        val booksDir = File(context.filesDir, "books")
+        booksDir.mkdirs()
+        val target = File(booksDir, "${System.currentTimeMillis()}_$fileName")
+
+        return try {
+            val input = context.contentResolver.openInputStream(uri) ?: return null
+            input.use { source ->
+                FileOutputStream(target).use { output -> source.copyTo(output) }
+            }
+            target
+        } catch (e: Exception) {
+            target.delete()
+            null
+        }
+    }
+
     private fun detectFormat(fileName: String): String? =
         when (fileName.substringAfterLast('.', "").lowercase()) {
             "pdf" -> "PDF"
@@ -197,7 +253,11 @@ class AppRepository(
 
     private fun getFileName(uri: Uri): String? {
         val cursor = context.contentResolver.query(
-            uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null
+            uri,
+            arrayOf(OpenableColumns.DISPLAY_NAME),
+            null,
+            null,
+            null
         ) ?: return null
         cursor.use {
             return if (it.moveToFirst()) it.getString(0) else null

@@ -3,6 +3,25 @@ package com.spzgroup.spz.ui
 import com.spzgroup.spz.data.Book
 import java.util.Locale
 
+// True for audiobooks, false for PDF and EPUB books
+fun Book.isAudio(): Boolean = mediaType == Book.AUDIOBOOK
+
+// "book" or "audiobook", for texts like "Delete audiobook"
+fun Book.kindLabel(): String = if (isAudio()) "audiobook" else "book"
+
+// "1 book", "3 books", "1 audiobook"... Empty when the count is 0.
+fun countLabel(count: Int, word: String): String = when (count) {
+    0 -> ""
+    1 -> "1 $word"
+    else -> "$count ${word}s"
+}
+
+// "2 books · 1 audiobook", skipping the part that is 0
+fun libraryLabel(ebooks: Int, audiobooks: Int): String =
+    listOf(countLabel(ebooks, "book"), countLabel(audiobooks, "audiobook"))
+        .filter { it.isNotEmpty() }
+        .joinToString(" · ")
+
 // Short progress text for lists, like "Page 3 of 120" or "12:30 / 45:00"
 fun Book.progressLabel(): String {
     if (totalUnits <= 0) return ""

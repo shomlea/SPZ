@@ -5,13 +5,17 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -25,6 +29,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.spzgroup.spz.ui.theme.EyebrowStyle
@@ -151,5 +156,42 @@ fun BookThumb(title: String, isAudio: Boolean, modifier: Modifier = Modifier) {
             style = MaterialTheme.typography.headlineLarge,
             color = letterColor
         )
+    }
+}
+
+// A colored circle with an icon in the middle. Clickable only if onClick is given.
+@Composable
+fun RoundIcon(
+    icon: ImageVector,
+    contentDescription: String?,
+    background: Color,
+    tint: Color,
+    size: Dp,
+    onClick: (() -> Unit)? = null
+) {
+    var modifier = Modifier
+        .size(size)
+        .clip(CircleShape)
+        .background(background)
+    if (onClick != null) modifier = modifier.clickable(onClick = onClick)
+
+    Box(contentAlignment = Alignment.Center, modifier = modifier) {
+        Icon(icon, contentDescription = contentDescription, tint = tint)
+    }
+}
+
+// The title block at the top of a tab, like on Home: amber label, big serif title, a short line
+@Composable
+fun ScreenHeader(eyebrow: String, title: String, subtitle: String? = null) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Eyebrow(eyebrow)
+        Text(title, style = MaterialTheme.typography.headlineLarge)
+        if (!subtitle.isNullOrEmpty()) {
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }

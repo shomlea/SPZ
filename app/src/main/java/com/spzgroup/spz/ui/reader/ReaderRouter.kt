@@ -4,10 +4,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -24,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.spzgroup.spz.data.Book
@@ -61,7 +60,7 @@ fun ReaderRouter(
                 .padding(innerPadding)
         ) {
             if (timer.isActive) {
-                ReadingModeBanner(timer)
+                FocusModeBanner(timer)
             }
 
             Box(
@@ -72,33 +71,37 @@ fun ReaderRouter(
                 val currentBook = book
                 when {
                     !loaded -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-                    currentBook == null -> Message("This book could not be found", onClose)
+                    currentBook == null -> Message("This title could not be found.", onClose)
                     currentBook.filePath.isEmpty() || !File(currentBook.filePath).exists() ->
-                        Message("This book has no file. Add one with \"Add book\" in the Library.", onClose)
+                        Message(
+                            "This file is no longer on your phone. " +
+                                    "In the Library, use \"Find file\" to add it again.",
+                            onClose
+                        )
                     currentBook.format == "PDF" -> PdfReaderScreen(currentBook, viewModel, onClose)
                     currentBook.format == "EPUB" -> EpubReaderScreen(currentBook, viewModel, onClose)
                     currentBook.format == "AUDIO" -> AudioPlayerScreen(currentBook, factory, onClose)
-                    else -> Message("This file type is not supported", onClose)
+                    else -> Message("This file type is not supported.", onClose)
                 }
             }
         }
     }
 }
 
-// A thin strip above the book that tells the user what the reading-mode timer is doing
+// A thin strip above the book that tells the user what the focus-mode timer is doing
 @Composable
-private fun ReadingModeBanner(timer: FocusTimerState) {
+private fun FocusModeBanner(timer: FocusTimerState) {
     val left = formatTime(timer.remainingMs)
     val text = when {
-        timer.isTicking && timer.mode == FocusMode.READING -> "Reading mode: $left left"
-        timer.isTicking -> "Listening mode: $left left"
+        timer.isTicking -> "Focus mode: $left left"
         timer.mode == FocusMode.READING ->
-            "Reading mode paused ($left left). It counts only while a PDF or EPUB is open."
-        else -> "Listening mode paused ($left left). It counts only while an audiobook is playing."
+            "Focus mode paused ($left left). It counts only while a PDF or EPUB is open."
+        else -> "Focus mode paused ($left left). It counts only while an audiobook is playing."
     }
 
     Surface(
-        color = MaterialTheme.colorScheme.secondaryContainer,
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
         modifier = Modifier.fillMaxWidth()
     ) {
         Text(
@@ -114,12 +117,11 @@ private fun Message(text: String, onBack: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.Center,
+            .padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(text)
-        Spacer(modifier = Modifier.height(16.dp))
+        Text(text, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge)
         Button(onClick = onBack) { Text("Back") }
     }
 }

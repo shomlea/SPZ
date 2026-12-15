@@ -16,14 +16,23 @@ import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.delay
 import java.util.Calendar
 
-// How strong the warm layer gets in the middle of the night
-private const val MAX_TINT = 0.2f
-private val WarmTint = Color(0xFFFF9800)
+// How strong the layer can get (intensity 100%, middle of the night)
+private const val MAX_TINT = 0.35f
 
-// Puts a soft orange layer over the whole app in the evening and at night,
+// A deep amber instead of bright orange: it warms and dims the screen
+// instead of making it look yellow
+private val WarmTint = Color(0xFFB8621B)
+
+// Puts a warm layer over the whole app in the evening and at night,
 // so the screen is easier on the eyes before sleep.
+// intensity: 0 to 1, chosen by the user. preview: show it now, even during the day.
 @Composable
-fun CircadianFilter(enabled: Boolean, content: @Composable () -> Unit) {
+fun CircadianFilter(
+    enabled: Boolean,
+    intensity: Float,
+    preview: Boolean,
+    content: @Composable () -> Unit
+) {
     var hour by remember { mutableFloatStateOf(currentHour()) }
 
     // Check the clock once a minute, so the tint grows slowly through the evening
@@ -34,9 +43,15 @@ fun CircadianFilter(enabled: Boolean, content: @Composable () -> Unit) {
         }
     }
 
-    val target = if (enabled) warmthAt(hour) * MAX_TINT else 0f
-    // Fades in and out when the switch on Home is flipped
-    val tint by animateFloatAsState(target, animationSpec = tween(600), label = "night filter")
+    val warmth = when {
+        preview -> 1f
+        enabled -> warmthAt(hour)
+        else -> 0f
+    }
+    val target = warmth * intensity.coerceIn(0f, 1f) * MAX_TINT
+
+    // Fades in and out instead of jumping
+    val tint by animateFloatAsState(target, animationSpec = tween(400), label = "night filter")
 
     Box(
         modifier = Modifier

@@ -9,21 +9,26 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface BookDao {
 
+    // All books, missing ones included (the Library shows them in their own section)
     @Query("SELECT * FROM books ORDER BY title")
     fun getAll(): Flow<List<Book>>
 
-    @Query("SELECT COUNT(*) FROM books")
-    fun count(): Flow<Int>
+    @Query("SELECT * FROM books")
+    suspend fun getAllOnce(): List<Book>
 
-    // Books the user has opened at least once
-    @Query("SELECT COUNT(*) FROM books WHERE lastOpenedAt > 0")
+    // Books or audiobooks whose file is on the phone
+    @Query("SELECT COUNT(*) FROM books WHERE mediaType = :mediaType AND missing = 0")
+    fun countByType(mediaType: String): Flow<Int>
+
+    // Titles the user has opened at least once
+    @Query("SELECT COUNT(*) FROM books WHERE lastOpenedAt > 0 AND missing = 0")
     fun countOpened(): Flow<Int>
 
     @Query("SELECT * FROM books WHERE id = :bookId")
     suspend fun getById(bookId: Long): Book?
 
-    // The book opened most recently (lastOpenedAt is 0 for books never opened)
-    @Query("SELECT * FROM books WHERE lastOpenedAt > 0 ORDER BY lastOpenedAt DESC LIMIT 1")
+    // The title opened most recently (lastOpenedAt is 0 for titles never opened)
+    @Query("SELECT * FROM books WHERE lastOpenedAt > 0 AND missing = 0 ORDER BY lastOpenedAt DESC LIMIT 1")
     fun getLastOpened(): Flow<Book?>
 
     @Query("SELECT * FROM books WHERE title = :title AND fileSizeBytes = :size LIMIT 1")
@@ -43,4 +48,11 @@ interface BookDao {
 
     @Query("UPDATE books SET position = position + 1 WHERE id = :bookId")
     suspend fun increasePosition(bookId: Long)
+
+    @Query("UPDATE books SET missing = :missing WHERE id = :bookId")
+    suspend fun setMissing(bookId: Long, missing: Boolean)
+
+    // "Find file": the book gets a new file, but keeps its progress, notes and reflections
+    @Query("UPDATE books SET filePath = :filePath, fileSizeBytes = :size, missing = 0 WHERE id = :bookId")
+    suspend fun updateFile(bookId: Long, filePath: String, size: Long)
 }

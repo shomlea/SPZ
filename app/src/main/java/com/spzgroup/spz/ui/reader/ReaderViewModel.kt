@@ -1,8 +1,10 @@
 package com.spzgroup.spz.ui.reader
 
+import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.spzgroup.spz.data.AppRepository
+import com.spzgroup.spz.data.AppSettings
 import com.spzgroup.spz.data.Book
 import com.spzgroup.spz.data.Note
 import com.spzgroup.spz.timer.FocusTimer
@@ -15,22 +17,33 @@ import java.io.File
 // Shared by the PDF and EPUB readers (the audio player has its own ViewModel).
 class ReaderViewModel(
     private val repository: AppRepository,
-    private val focusTimer: FocusTimer
+    private val focusTimer: FocusTimer,
+    private val settings: AppSettings
 ) : ViewModel() {
 
     // Reading time that is not yet added to daily progress (less than a minute)
     private var pendingMs = 0L
 
-    // The reading-mode timer, shown in a banner above the reader
+    // When the reader became visible, 0 while it is hidden
+    private var visibleSince = 0L
+
+    // The focus-mode timer, shown in a banner above the reader
     val timerState: StateFlow<FocusTimerState> = focusTimer.state
 
-    // Reading mode counts down only while a reader is open
+    // PDF reader: turn the screen sideways for landscape pages
+    val autoRotate: StateFlow<Boolean> = settings.autoRotatePdf
+
+    fun setAutoRotate(on: Boolean) = settings.setAutoRotatePdf(on)
+
+    // Focus mode counts down only while a reader is open
     fun setReaderOpen(open: Boolean) = focusTimer.setReaderOpen(open)
 
-    // Loads the book and remembers that it was just opened
+    // Loads the book. It only counts as opened if its file is really there.
     suspend fun openBook(bookId: Long): Book? {
         val book = repository.getBook(bookId) ?: return null
-        repository.markOpened(bookId)
+        if (repository.checkAvailable(book)) {
+            repository.markOpened(bookId)
+        }
         return book
     }
 
@@ -40,8 +53,29 @@ class ReaderViewModel(
         viewModelScope.launch { repository.saveProgress(bookId, position, totalUnits) }
     }
 
+    // --- Reading time ---
+
+    // The reader is on screen: start counting
+    fun startCounting() {
+        if (visibleSince == 0L) visibleSince = SystemClock.elapsedRealtime()
+    }
+
+    // The reader is hidden or closed: save what was counted and stop
+    fun stopCounting() {
+        saveCountedTime()
+        visibleSince = 0L
+    }
+
+    // Saves the time counted so far and keeps counting. Called once a minute.
+    fun saveCountedTime() {
+        if (visibleSince == 0L) return
+        val now = SystemClock.elapsedRealtime()
+        addReadingTime(now - visibleSince)
+        visibleSince = now
+    }
+
     // Adds whole minutes to today's progress and keeps the leftover seconds for next time
-    fun addReadingTime(ms: Long) {
+    private fun addReadingTime(ms: Long) {
         pendingMs += ms
         val minutes = (pendingMs / 60_000).toInt()
         if (minutes > 0) {

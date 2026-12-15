@@ -33,7 +33,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -116,39 +115,24 @@ fun RemindersScreen(
         }
 
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = {
-                        askForNotifications()
-                        editing = Reminder(
-                            label = "Time to read",
-                            type = "READING",
-                            hour = 21,
-                            minute = 0,
-                            days = Reminder.EVERY_DAY
-                        )
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Add")
-                }
-
-                // Shows a notification right away, so you can check that notifications work
-                OutlinedButton(
-                    onClick = {
-                        askForNotifications()
-                        ReminderNotifications.showTest(context)
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                ) {
-                    Text("Test")
-                }
+            Button(
+                onClick = {
+                    askForNotifications()
+                    editing = Reminder(
+                        label = "Time to read",
+                        type = "READING",
+                        hour = 21,
+                        minute = 0,
+                        days = Reminder.EVERY_DAY
+                    )
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = null)
+                Spacer(Modifier.width(6.dp))
+                Text("Add reminder")
             }
         }
 
