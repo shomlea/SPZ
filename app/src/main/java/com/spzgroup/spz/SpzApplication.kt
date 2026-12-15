@@ -19,7 +19,10 @@ class SpzApplication : Application() {
 
     val settings: AppSettings by lazy { AppSettings(this) }
 
-    val focusTimer = FocusTimer()
+    // "by lazy" because SharedPreferences can only be opened once the app has started
+    val focusTimer: FocusTimer by lazy {
+        FocusTimer(getSharedPreferences("focus_timer", MODE_PRIVATE))
+    }
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 

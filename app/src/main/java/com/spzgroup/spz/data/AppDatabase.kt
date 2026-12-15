@@ -16,7 +16,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         Reminder::class,
         Note::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -29,10 +29,11 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun noteDao(): NoteDao
 
     companion object {
+        // No destructive fallback: a missing migration must crash during testing,
+        // instead of silently deleting the user's books, notes and statistics.
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "spz.db")
-                .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
-                .fallbackToDestructiveMigration()
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .addCallback(seedCallback)
                 .build()
 
@@ -69,18 +70,23 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        // Version 5 remembers which files are missing and removes the two sample books,
+        // which never had a file.
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `books` ADD COLUMN `missing` INTEGER NOT NULL DEFAULT 0")
+
+                // The sample books are the only rows without a file and without a format
+                val samples = "SELECT id FROM books WHERE filePath = '' AND format = ''"
+                db.execSQL("DELETE FROM reflections WHERE bookId IN ($samples)")
+                db.execSQL("DELETE FROM notes WHERE bookId IN ($samples)")
+                db.execSQL("DELETE FROM books WHERE filePath = '' AND format = ''")
+            }
+        }
+
+        // A new install starts with an empty library and two daily goals
         private val seedCallback = object : Callback() {
             override fun onCreate(db: SupportSQLiteDatabase) {
-                db.execSQL(
-                    "INSERT INTO books (title, author, mediaType, format, filePath, fileSizeBytes, " +
-                            "position, totalUnits, lastOpenedAt, coverPath) " +
-                            "VALUES ('The Art of Noticing', 'Rob Walker', 'EBOOK', '', '', 0, 0, 0, 0, '')"
-                )
-                db.execSQL(
-                    "INSERT INTO books (title, author, mediaType, format, filePath, fileSizeBytes, " +
-                            "position, totalUnits, lastOpenedAt, coverPath) " +
-                            "VALUES ('Stillness Is the Key', 'Ryan Holiday', 'AUDIOBOOK', '', '', 0, 0, 0, 0, '')"
-                )
                 insertDefaultGoals(db)
             }
         }

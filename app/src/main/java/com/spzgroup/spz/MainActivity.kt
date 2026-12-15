@@ -29,6 +29,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.spzgroup.spz.timer.FocusMode
 import com.spzgroup.spz.ui.AppViewModelFactory
@@ -43,6 +44,7 @@ import com.spzgroup.spz.ui.reminders.RemindersScreen
 import com.spzgroup.spz.ui.reminders.RemindersViewModel
 import com.spzgroup.spz.ui.theme.CircadianFilter
 import com.spzgroup.spz.ui.theme.SPZTheme
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
@@ -61,17 +63,22 @@ class MainActivity : ComponentActivity() {
         setContent {
             SPZTheme {
                 val nightFilterOn by app.settings.nightFilter.collectAsState()
-                CircadianFilter(enabled = nightFilterOn) {
+                val nightIntensity by app.settings.nightIntensity.collectAsState()
+                val nightPreview by app.settings.nightPreview.collectAsState()
+
+                CircadianFilter(enabled = nightFilterOn, intensity = nightIntensity, preview = nightPreview) {
                     SPZApp(factory)
                 }
             }
         }
     }
 
-    // The reading-mode timer only counts while the app is on screen
     override fun onStart() {
         super.onStart()
+        // The focus-mode timer only counts while the app is on screen
         app.focusTimer.setAppVisible(true)
+        // Files may have been deleted while the app was closed
+        lifecycleScope.launch { app.repository.refreshAvailability() }
     }
 
     override fun onStop() {
@@ -84,7 +91,7 @@ class MainActivity : ComponentActivity() {
 fun SPZApp(factory: AppViewModelFactory) {
     var currentTab by rememberSaveable { mutableStateOf(AppTab.HOME) }
 
-    // Id of the book open in a reader or player, or null while we show the tabs
+    // Id of the title open in a reader or player, or null while we show the tabs
     var openBookId by rememberSaveable { mutableStateOf<Long?>(null) }
 
     // Reminders open from the card on Home, on top of the tabs
@@ -151,7 +158,7 @@ fun SPZApp(factory: AppViewModelFactory) {
         val minutes = timer.totalMs / 60_000
         AlertDialog(
             onDismissRequest = { homeViewModel.dismissTimerPopup() },
-            title = { Text("Time's up!") },
+            title = { Text("Focus session done") },
             text = { Text("You finished your $minutes-minute $activity session. Nicely done.") },
             confirmButton = {
                 TextButton(onClick = { homeViewModel.dismissTimerPopup() }) { Text("OK") }

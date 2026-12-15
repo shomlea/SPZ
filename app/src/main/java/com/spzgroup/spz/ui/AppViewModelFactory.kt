@@ -29,10 +29,10 @@ class AppViewModelFactory(
             modelClass.isAssignableFrom(PlayerViewModel::class.java) -> PlayerViewModel(repository)
             modelClass.isAssignableFrom(LibraryViewModel::class.java) -> LibraryViewModel(repository)
             modelClass.isAssignableFrom(ReaderViewModel::class.java) ->
-                ReaderViewModel(repository, focusTimer)
+                ReaderViewModel(repository, focusTimer, settings)
             modelClass.isAssignableFrom(RemindersViewModel::class.java) -> RemindersViewModel(repository)
             modelClass.isAssignableFrom(AudioPlayerViewModel::class.java) ->
-                AudioPlayerViewModel(repository, appContext, focusTimer)
+                AudioPlayerViewModel(repository, appContext, focusTimer, settings)
             else -> throw IllegalArgumentException("Unknown ViewModel: ${modelClass.name}")
         }
         return viewModel as T

@@ -19,14 +19,15 @@ import kotlinx.coroutines.launch
 
 class LibraryViewModel(private val repository: AppRepository) : ViewModel() {
 
+    // Every title, missing ones included. The screen shows those in their own section.
     val books: StateFlow<List<Book>> =
         repository.books.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    // The book whose details dialog is open, or null when no dialog is shown
+    // The title whose details dialog is open, or null when no dialog is shown
     private val _selectedBook = MutableStateFlow<Book?>(null)
     val selectedBook: StateFlow<Book?> = _selectedBook.asStateFlow()
 
-    // Every time the selected book changes, we switch to that book's reflections
+    // Every time the selected title changes, we switch to its reflections
     @OptIn(ExperimentalCoroutinesApi::class)
     val reflections: StateFlow<List<Reflection>> =
         _selectedBook.flatMapLatest { book ->
@@ -37,6 +38,13 @@ class LibraryViewModel(private val repository: AppRepository) : ViewModel() {
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
 
+    // True while a file is being copied into the app
+    private val _importing = MutableStateFlow(false)
+    val importing: StateFlow<Boolean> = _importing.asStateFlow()
+
+    // The missing title we are finding a new file for (while the file picker is open)
+    private var relinkTarget: Book? = null
+
     fun selectBook(book: Book?) {
         _selectedBook.value = book
     }
@@ -46,9 +54,9 @@ class LibraryViewModel(private val repository: AppRepository) : ViewModel() {
         viewModelScope.launch { repository.addReflection(book.id, text.trim(), rating) }
     }
 
-    fun deleteSelectedBook() {
-        val book = _selectedBook.value ?: return
-        _selectedBook.value = null
+    // Called only after the user confirmed in the "Delete?" dialog
+    fun deleteBook(book: Book) {
+        if (_selectedBook.value?.id == book.id) _selectedBook.value = null
         viewModelScope.launch {
             repository.deleteBook(book)
             _message.value = "\"${book.title}\" was deleted"
@@ -56,12 +64,41 @@ class LibraryViewModel(private val repository: AppRepository) : ViewModel() {
     }
 
     fun importBook(uri: Uri) {
+        _importing.value = true
         viewModelScope.launch {
-            _message.value = when (repository.importBook(uri)) {
-                ImportResult.SUCCESS -> "Book imported"
-                ImportResult.DUPLICATE -> "This book is already in your library"
+            val result = repository.importBook(uri)
+            _importing.value = false
+            _message.value = when (result) {
+                ImportResult.SUCCESS -> "Added to your library"
+                ImportResult.DUPLICATE -> "This is already in your library"
                 ImportResult.UNSUPPORTED -> "Only PDF, EPUB and audio files are supported"
-                ImportResult.FAILED -> "Could not import this file"
+                ImportResult.WRONG_FORMAT, ImportResult.FAILED -> "Could not add this file"
+            }
+        }
+    }
+
+    // The Library always shows the files that are on the phone right now
+    fun refreshAvailability() {
+        viewModelScope.launch { repository.refreshAvailability() }
+    }
+
+    // "Find file": remember the title, then the screen opens the file picker
+    fun startRelink(book: Book) {
+        relinkTarget = book
+    }
+
+    // The file picker closed. uri is null if the user cancelled.
+    fun finishRelink(uri: Uri?) {
+        val book = relinkTarget ?: return
+        relinkTarget = null
+        if (uri == null) return
+
+        viewModelScope.launch {
+            _message.value = when (repository.relinkBook(book, uri)) {
+                ImportResult.SUCCESS -> "\"${book.title}\" is back in your library"
+                ImportResult.WRONG_FORMAT -> "Please pick a ${formatName(book.format)} file"
+                ImportResult.UNSUPPORTED -> "Only PDF, EPUB and audio files are supported"
+                ImportResult.DUPLICATE, ImportResult.FAILED -> "Could not use this file"
             }
         }
     }
@@ -69,4 +106,6 @@ class LibraryViewModel(private val repository: AppRepository) : ViewModel() {
     fun messageShown() {
         _message.value = null
     }
+
+    private fun formatName(format: String): String = if (format == "AUDIO") "audio" else format
 }

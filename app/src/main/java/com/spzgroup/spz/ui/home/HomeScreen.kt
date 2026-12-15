@@ -1,7 +1,6 @@
 package com.spzgroup.spz.ui.home
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,19 +21,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.LocalFireDepartment
-import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Remove
-import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -49,31 +44,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.spzgroup.spz.data.Book
 import com.spzgroup.spz.data.DayStat
-import com.spzgroup.spz.timer.FocusMode
-import com.spzgroup.spz.timer.FocusTimerState
 import com.spzgroup.spz.ui.components.BookThumb
 import com.spzgroup.spz.ui.components.Eyebrow
-import com.spzgroup.spz.ui.components.PillChoice
 import com.spzgroup.spz.ui.components.ProgressRing
+import com.spzgroup.spz.ui.components.RoundIcon
 import com.spzgroup.spz.ui.components.SectionHeader
-import com.spzgroup.spz.ui.formatTime
+import com.spzgroup.spz.ui.isAudio
+import com.spzgroup.spz.ui.libraryLabel
 import com.spzgroup.spz.ui.progressFraction
 import com.spzgroup.spz.ui.progressLabel
-import com.spzgroup.spz.ui.theme.currentHour
-import com.spzgroup.spz.ui.theme.warmthAt
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
-
-// Session lengths offered in the reading mode card
-private val SESSION_MINUTES = listOf(15, 25, 45, 60)
 
 @Composable
 fun HomeScreen(
@@ -84,10 +72,14 @@ fun HomeScreen(
 ) {
     val state by viewModel.uiState.collectAsState()
     val timer by viewModel.timerState.collectAsState()
+    val focusMode by viewModel.focusMode.collectAsState()
+    val focusMinutes by viewModel.focusMinutes.collectAsState()
     val lastBook by viewModel.lastBook.collectAsState()
     val reminders by viewModel.reminderSummary.collectAsState()
     val nightFilterOn by viewModel.nightFilter.collectAsState()
+    val nightIntensity by viewModel.nightIntensity.collectAsState()
     var editingGoals by remember { mutableStateOf(false) }
+    var showNightSettings by rememberSaveable { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -96,7 +88,7 @@ fun HomeScreen(
             .padding(horizontal = 20.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Header(bookCount = state.bookCount)
+        Header(ebooks = state.ebookCount, audiobooks = state.audiobookCount)
 
         SectionHeader("Today", actionLabel = "Edit goals", onAction = { editingGoals = true })
         TodayCard(state)
@@ -105,10 +97,14 @@ fun HomeScreen(
             NowReadingCard(book = book, onOpen = { onOpenBook(book.id) })
         }
 
-        SectionHeader("Reading mode")
-        ReadingModeCard(
+        SectionHeader("Focus mode")
+        FocusModeCard(
             timer = timer,
-            onStart = { mode, minutes -> viewModel.startTimer(mode, minutes) },
+            mode = focusMode,
+            minutes = focusMinutes,
+            onModeChange = { viewModel.setFocusMode(it) },
+            onMinutesChange = { viewModel.setFocusMinutes(it) },
+            onStart = { viewModel.startTimer() },
             onStop = { viewModel.stopTimer() }
         )
 
@@ -117,7 +113,12 @@ fun HomeScreen(
 
         SectionHeader("Reminders")
         RemindersCard(reminders, onClick = onOpenReminders)
-        NightFilterCard(on = nightFilterOn, onChange = { viewModel.setNightFilter(it) })
+        NightFilterCard(
+            on = nightFilterOn,
+            intensity = nightIntensity,
+            onChange = { viewModel.setNightFilter(it) },
+            onOpenSettings = { showNightSettings = true }
+        )
     }
 
     if (editingGoals) {
@@ -131,19 +132,32 @@ fun HomeScreen(
             onDismiss = { editingGoals = false }
         )
     }
+
+    if (showNightSettings) {
+        NightFilterSheet(
+            on = nightFilterOn,
+            intensity = nightIntensity,
+            onChange = { viewModel.setNightFilter(it) },
+            onIntensityChange = { viewModel.setNightIntensity(it) },
+            onPreviewChange = { viewModel.setNightPreview(it) },
+            onDismiss = { showNightSettings = false }
+        )
+    }
 }
 
 // ---------- Header ----------
 
 @Composable
-private fun Header(bookCount: Int) {
+private fun Header(ebooks: Int, audiobooks: Int) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Eyebrow("SPZ / Your daily space")
         Text(greeting(), style = MaterialTheme.typography.displaySmall)
 
-        val books = if (bookCount == 1) "1 book" else "$bookCount books"
+        // "1 book · 1 audiobook in your library", or a hint when it is empty
+        val library = libraryLabel(ebooks, audiobooks)
+        val libraryText = if (library.isEmpty()) "Your library is empty" else "$library in your library"
         Text(
-            "${todayLabel()} · $books in your library",
+            "${todayLabel()} · $libraryText",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -246,7 +260,7 @@ private fun StreakRow(days: Int) {
 
 @Composable
 private fun NowReadingCard(book: Book, onOpen: () -> Unit) {
-    val isAudio = book.format == "AUDIO" || book.mediaType == "AUDIOBOOK"
+    val isAudio = book.isAudio()
     val accent = if (isAudio) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
 
     Card(onClick = onOpen, modifier = Modifier.fillMaxWidth()) {
@@ -300,106 +314,6 @@ private fun NowReadingCard(book: Book, onOpen: () -> Unit) {
     }
 }
 
-// ---------- Reading mode ----------
-
-@Composable
-private fun ReadingModeCard(
-    timer: FocusTimerState,
-    onStart: (FocusMode, Int) -> Unit,
-    onStop: () -> Unit
-) {
-    // Choices kept while the user moves between tabs
-    var mode by rememberSaveable { mutableStateOf(FocusMode.READING) }
-    var minutes by rememberSaveable { mutableIntStateOf(25) }
-
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            if (timer.isActive) {
-                ActiveTimer(timer, onStop)
-            } else {
-                Text(
-                    "Set a timer and stay with one book. It only counts while you read or listen.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PillChoice("Reading", mode == FocusMode.READING, Modifier.weight(1f)) {
-                        mode = FocusMode.READING
-                    }
-                    PillChoice("Listening", mode == FocusMode.LISTENING, Modifier.weight(1f)) {
-                        mode = FocusMode.LISTENING
-                    }
-                }
-
-                Eyebrow("Minutes", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SESSION_MINUTES.forEach { option ->
-                        PillChoice("$option", minutes == option, Modifier.weight(1f)) { minutes = option }
-                    }
-                }
-
-                Button(
-                    onClick = { onStart(mode, minutes) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                ) {
-                    Icon(Icons.Rounded.PlayArrow, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Start $minutes-minute session")
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ActiveTimer(timer: FocusTimerState, onStop: () -> Unit) {
-    val isReading = timer.mode == FocusMode.READING
-    val accent = if (isReading) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary
-
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(modifier = Modifier.weight(1f)) {
-            Eyebrow(if (isReading) "Reading session" else "Listening session", color = accent)
-            Text(formatTime(timer.remainingMs), style = MaterialTheme.typography.displayLarge)
-        }
-        RoundIcon(
-            icon = Icons.Rounded.Stop,
-            contentDescription = "Stop",
-            background = MaterialTheme.colorScheme.primaryContainer,
-            tint = accent,
-            size = 56.dp,
-            onClick = onStop
-        )
-    }
-
-    // How much of the session is already done
-    val done = if (timer.totalMs > 0) 1f - timer.remainingMs.toFloat() / timer.totalMs else 0f
-    LinearProgressIndicator(
-        progress = { done.coerceIn(0f, 1f) },
-        color = accent,
-        trackColor = MaterialTheme.colorScheme.outline,
-        modifier = Modifier.fillMaxWidth()
-    )
-    Text(
-        timerStatus(timer),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
-}
-
-// Tells the user why the timer is paused and what to do to keep it going
-private fun timerStatus(timer: FocusTimerState): String = when {
-    timer.isTicking -> "${timer.totalMs / 60_000}-minute focus · counting down"
-    timer.mode == FocusMode.READING ->
-        "Paused. Open a PDF or EPUB from the Library to keep counting."
-    else -> "Paused. Play an audiobook from the Library to keep counting."
-}
-
 // ---------- This week ----------
 
 @Composable
@@ -425,9 +339,9 @@ private fun WeekCard(state: HomeUiState) {
                     )
                 }
                 Column(horizontalAlignment = Alignment.End) {
-                    Text("${state.booksStarted}", style = MaterialTheme.typography.headlineMedium)
+                    Text("${state.titlesStarted}", style = MaterialTheme.typography.headlineMedium)
                     Text(
-                        "books started",
+                        "titles started",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -526,7 +440,7 @@ private fun LegendItem(color: Color, label: String) {
     }
 }
 
-// ---------- Reminders and night filter ----------
+// ---------- Reminders ----------
 
 @Composable
 private fun RemindersCard(summary: ReminderSummary, onClick: () -> Unit) {
@@ -575,46 +489,6 @@ private fun RemindersCard(summary: ReminderSummary, onClick: () -> Unit) {
     }
 }
 
-@Composable
-private fun NightFilterCard(on: Boolean, onChange: (Boolean) -> Unit) {
-    val activeNow = on && warmthAt(currentHour()) > 0f
-    val text = when {
-        !on -> "Off. The screen keeps its normal colors."
-        activeNow -> "On now. Warmer colors until 7:00."
-        else -> "Turns on by itself from 17:00."
-    }
-
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(20.dp)
-        ) {
-            RoundIcon(
-                icon = Icons.Rounded.NightsStay,
-                contentDescription = null,
-                background = MaterialTheme.colorScheme.secondaryContainer,
-                tint = MaterialTheme.colorScheme.secondary,
-                size = 44.dp
-            )
-            Spacer(Modifier.width(16.dp))
-
-            Column(
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                Text("Night filter", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    text,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Switch(checked = on, onCheckedChange = onChange)
-        }
-    }
-}
-
 // "Today", "Tomorrow" or the day name, like "Friday"
 private fun dayWord(timeMs: Long): String {
     val day = Calendar.getInstance().apply { timeInMillis = timeMs }
@@ -633,27 +507,6 @@ private fun formatClock(hour: Int, minute: Int): String =
     String.format(Locale.US, "%02d:%02d", hour, minute)
 
 // ---------- Small pieces ----------
-
-// A colored circle with an icon in the middle. Clickable only if onClick is given.
-@Composable
-private fun RoundIcon(
-    icon: ImageVector,
-    contentDescription: String?,
-    background: Color,
-    tint: Color,
-    size: Dp,
-    onClick: (() -> Unit)? = null
-) {
-    var modifier = Modifier
-        .size(size)
-        .clip(CircleShape)
-        .background(background)
-    if (onClick != null) modifier = modifier.clickable(onClick = onClick)
-
-    Box(contentAlignment = Alignment.Center, modifier = modifier) {
-        Icon(icon, contentDescription = contentDescription, tint = tint)
-    }
-}
 
 // Round "-" and "+" buttons that change a number of minutes in steps of 5
 @Composable
