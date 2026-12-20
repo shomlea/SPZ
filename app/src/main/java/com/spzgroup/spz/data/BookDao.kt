@@ -55,4 +55,23 @@ interface BookDao {
     // "Find file": the book gets a new file, but keeps its progress, notes and reflections
     @Query("UPDATE books SET filePath = :filePath, fileSizeBytes = :size, missing = 0 WHERE id = :bookId")
     suspend fun updateFile(bookId: Long, filePath: String, size: Long)
+
+    // --- Titles from Discover ---
+
+    @Query("SELECT * FROM books WHERE source = :source AND sourceId = :sourceId LIMIT 1")
+    suspend fun findBySource(source: String, sourceId: String): Book?
+
+    // Books whose file is being downloaded right now
+    @Query("SELECT * FROM books WHERE downloadId != 0")
+    suspend fun getDownloading(): List<Book>
+
+    @Query("UPDATE books SET downloadId = :downloadId WHERE id = :bookId")
+    suspend fun setDownload(bookId: Long, downloadId: Long)
+
+    // The download finished: remember the file and forget the download
+    @Query(
+        "UPDATE books SET filePath = :filePath, fileSizeBytes = :size, downloadId = 0, missing = 0 " +
+            "WHERE id = :bookId"
+    )
+    suspend fun finishDownload(bookId: Long, filePath: String, size: Long)
 }

@@ -30,6 +30,7 @@ import com.spzgroup.spz.timer.FocusMode
 import com.spzgroup.spz.timer.FocusTimerState
 import com.spzgroup.spz.ui.AppViewModelFactory
 import com.spzgroup.spz.ui.formatTime
+import com.spzgroup.spz.ui.isStillDownloading
 import java.io.File
 
 // Loads the book and shows the right screen for its format.
@@ -72,6 +73,14 @@ fun ReaderRouter(
                 when {
                     !loaded -> CircularProgressIndicator(Modifier.align(Alignment.Center))
                     currentBook == null -> Message("This title could not be found.", onClose)
+                    // LibriVox audiobooks can play from the internet, chapter by chapter
+                    currentBook.source == Book.SOURCE_LIBRIVOX ->
+                        AudioPlayerScreen(currentBook, factory, onClose)
+                    currentBook.isStillDownloading() -> Message(
+                        "Still downloading \"${currentBook.title}\". " +
+                                "It will open as soon as the download is done.",
+                        onClose
+                    )
                     currentBook.filePath.isEmpty() || !File(currentBook.filePath).exists() ->
                         Message(
                             "This file is no longer on your phone. " +

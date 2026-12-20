@@ -14,9 +14,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         DailyProgress::class,
         Milestone::class,
         Reminder::class,
-        Note::class
+        Note::class,
+        Chapter::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -27,13 +28,14 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun milestoneDao(): MilestoneDao
     abstract fun reminderDao(): ReminderDao
     abstract fun noteDao(): NoteDao
+    abstract fun chapterDao(): ChapterDao
 
     companion object {
         // No destructive fallback: a missing migration must crash during testing,
         // instead of silently deleting the user's books, notes and statistics.
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "spz.db")
-                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .addCallback(seedCallback)
                 .build()
 
@@ -81,6 +83,28 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("DELETE FROM reflections WHERE bookId IN ($samples)")
                 db.execSQL("DELETE FROM notes WHERE bookId IN ($samples)")
                 db.execSQL("DELETE FROM books WHERE filePath = '' AND format = ''")
+            }
+        }
+
+        // Version 6 adds free books and audiobooks from Discover: where a title comes from,
+        // its download, and the chapters of audiobooks. Everything already saved is kept.
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `books` ADD COLUMN `source` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `books` ADD COLUMN `sourceId` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `books` ADD COLUMN `remoteUrl` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `books` ADD COLUMN `downloadId` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `chapters` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`bookId` INTEGER NOT NULL, `number` INTEGER NOT NULL, " +
+                        "`title` TEXT NOT NULL, `remoteUrl` TEXT NOT NULL, " +
+                        "`filePath` TEXT NOT NULL, `durationMs` INTEGER NOT NULL, " +
+                        "`downloadId` INTEGER NOT NULL, " +
+                        "FOREIGN KEY(`bookId`) REFERENCES `books`(`id`) " +
+                        "ON UPDATE NO ACTION ON DELETE CASCADE)"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_chapters_bookId` ON `chapters` (`bookId`)")
             }
         }
 

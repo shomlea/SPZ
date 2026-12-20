@@ -3,6 +3,7 @@ package com.spzgroup.spz.data
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.spzgroup.spz.discover.DownloadCenter
 import com.spzgroup.spz.reminders.ReminderScheduler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -22,7 +23,8 @@ enum class ImportResult { SUCCESS, DUPLICATE, UNSUPPORTED, WRONG_FORMAT, FAILED 
 
 class AppRepository(
     database: AppDatabase,
-    private val context: Context
+    private val context: Context,
+    private val downloads: DownloadCenter
 ) {
     private val bookDao = database.bookDao()
     private val reflectionDao = database.reflectionDao()
@@ -30,6 +32,7 @@ class AppRepository(
     private val milestoneDao = database.milestoneDao()
     private val reminderDao = database.reminderDao()
     private val noteDao = database.noteDao()
+    private val chapterDao = database.chapterDao()
 
     // --- Books and audiobooks ---
 
@@ -47,15 +50,29 @@ class AppRepository(
 
     suspend fun increasePosition(bookId: Long) = bookDao.increasePosition(bookId)
 
-    suspend fun deleteBook(book: Book) {
-        bookDao.delete(book)
+    suspend fun deleteBook(book: Book) = withContext(Dispatchers.IO) {
+        // Audiobooks from LibriVox: stop their downloads and remove the downloaded chapters
+        val chapters = chapterDao.getForBook(book.id)
+        downloads.cancel(
+            listOfNotNull(book.downloadId.takeIf { it != 0L }) +
+                chapters.filter { it.downloadId > 0 }.map { it.downloadId } // skip waiting ones
+        )
+        chapters.forEach { if (it.filePath.isNotEmpty()) File(it.filePath).delete() }
+        chapters.firstOrNull { it.filePath.isNotEmpty() }?.let { File(it.filePath).parentFile?.delete() }
+
+        bookDao.delete(book) // the chapters go with it
         if (book.filePath.isNotEmpty()) {
-            withContext(Dispatchers.IO) {
-                File(book.filePath).delete()
-                epubFolder(book).deleteRecursively()
-            }
+            File(book.filePath).delete()
+            epubFolder(book).deleteRecursively()
         }
     }
+
+    // The chapters of a LibriVox audiobook, empty for other titles
+    suspend fun chaptersFor(bookId: Long): List<Chapter> = chapterDao.getForBook(bookId)
+
+    // The player learned a chapter's real length (some are missing from LibriVox's list)
+    suspend fun saveChapterDuration(chapterId: Long, durationMs: Long) =
+        chapterDao.setDuration(chapterId, durationMs)
 
     // --- Missing files ---
 
@@ -67,7 +84,11 @@ class AppRepository(
 
     // Returns true if the book's file is on the phone, and saves the answer
     suspend fun checkAvailable(book: Book): Boolean = withContext(Dispatchers.IO) {
-        val available = book.filePath.isNotEmpty() && File(book.filePath).exists()
+        val available = when {
+            book.downloadId != 0L -> true // still downloading: not missing
+            book.source == Book.SOURCE_LIBRIVOX -> true // can always be played from the internet
+            else -> book.filePath.isNotEmpty() && File(book.filePath).exists()
+        }
         // Only write when something changed, so the screens don't redraw for nothing
         if (book.missing == available) {
             bookDao.setMissing(book.id, !available)

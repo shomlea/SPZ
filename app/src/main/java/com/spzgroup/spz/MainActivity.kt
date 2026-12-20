@@ -9,6 +9,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LocalLibrary
@@ -33,6 +35,8 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.spzgroup.spz.timer.FocusMode
 import com.spzgroup.spz.ui.AppViewModelFactory
+import com.spzgroup.spz.ui.discover.DiscoverScreen
+import com.spzgroup.spz.ui.discover.DiscoverViewModel
 import com.spzgroup.spz.ui.home.HomeScreen
 import com.spzgroup.spz.ui.home.HomeViewModel
 import com.spzgroup.spz.ui.library.LibraryScreen
@@ -58,7 +62,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
 
-        val factory = AppViewModelFactory(app.repository, applicationContext, app.focusTimer, app.settings)
+        val factory = AppViewModelFactory(app.repository, app.discover, applicationContext, app.focusTimer, app.settings)
 
         setContent {
             SPZTheme {
@@ -78,7 +82,11 @@ class MainActivity : ComponentActivity() {
         // The focus-mode timer only counts while the app is on screen
         app.focusTimer.setAppVisible(true)
         // Files may have been deleted while the app was closed
-        lifecycleScope.launch { app.repository.refreshAvailability() }
+        lifecycleScope.launch {
+            app.repository.refreshAvailability()
+            // Downloads may have finished or failed while the app was closed
+            app.discover.sync()
+        }
     }
 
     override fun onStop() {
@@ -102,6 +110,10 @@ fun SPZApp(factory: AppViewModelFactory) {
     val playerViewModel: PlayerViewModel = viewModel(factory = factory)
     val libraryViewModel: LibraryViewModel = viewModel(factory = factory)
     val remindersViewModel: RemindersViewModel = viewModel(factory = factory)
+    val discoverViewModel: DiscoverViewModel = viewModel(factory = factory)
+
+    // Kept here so Discover remembers how far you scrolled after opening a book
+    val discoverGridState = rememberLazyGridState()
 
     val bookId = openBookId
     when {
@@ -123,30 +135,34 @@ fun SPZApp(factory: AppViewModelFactory) {
             }
         }
 
-        else -> Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            bottomBar = {
-                BottomBar(current = currentTab, onSelect = { currentTab = it })
-            }
-        ) { innerPadding ->
-            val screenModifier = Modifier.padding(innerPadding)
-            when (currentTab) {
-                AppTab.HOME -> HomeScreen(
-                    viewModel = homeViewModel,
-                    onOpenBook = { openBookId = it },
-                    onOpenReminders = { showReminders = true },
-                    modifier = screenModifier
-                )
-                AppTab.PLAYER -> PlayerScreen(
-                    viewModel = playerViewModel,
-                    onOpenBook = { openBookId = it },
-                    modifier = screenModifier
-                )
-                AppTab.LIBRARY -> LibraryScreen(
-                    viewModel = libraryViewModel,
-                    onOpenBook = { openBookId = it },
-                    modifier = screenModifier
-                )
+        else -> {
+            // Back on another tab goes to Home first, instead of closing the app
+            BackHandler(enabled = currentTab != AppTab.HOME) { currentTab = AppTab.HOME }
+            MainTabs(currentTab, { currentTab = it }) { screenModifier ->
+                when (currentTab) {
+                    AppTab.HOME -> HomeScreen(
+                        viewModel = homeViewModel,
+                        onOpenBook = { openBookId = it },
+                        onOpenReminders = { showReminders = true },
+                        modifier = screenModifier
+                    )
+                    AppTab.PLAYER -> PlayerScreen(
+                        viewModel = playerViewModel,
+                        onOpenBook = { openBookId = it },
+                        modifier = screenModifier
+                    )
+                    AppTab.DISCOVER -> DiscoverScreen(
+                        viewModel = discoverViewModel,
+                        gridState = discoverGridState,
+                        onOpenBook = { openBookId = it },
+                        modifier = screenModifier
+                    )
+                    AppTab.LIBRARY -> LibraryScreen(
+                        viewModel = libraryViewModel,
+                        onOpenBook = { openBookId = it },
+                        modifier = screenModifier
+                    )
+                }
             }
         }
     }
@@ -164,6 +180,21 @@ fun SPZApp(factory: AppViewModelFactory) {
                 TextButton(onClick = { homeViewModel.dismissTimerPopup() }) { Text("OK") }
             }
         )
+    }
+}
+
+// The tabs screen: bottom bar plus the selected tab's content
+@Composable
+private fun MainTabs(
+    current: AppTab,
+    onSelect: (AppTab) -> Unit,
+    content: @Composable (Modifier) -> Unit
+) {
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        bottomBar = { BottomBar(current = current, onSelect = onSelect) }
+    ) { innerPadding ->
+        content(Modifier.padding(innerPadding))
     }
 }
 
@@ -193,5 +224,6 @@ private fun BottomBar(current: AppTab, onSelect: (AppTab) -> Unit) {
 enum class AppTab(val label: String, val icon: ImageVector) {
     HOME("Home", Icons.Rounded.Home),
     PLAYER("Player", Icons.Rounded.Headphones),
+    DISCOVER("Discover", Icons.Rounded.Explore),
     LIBRARY("Library", Icons.Rounded.LocalLibrary)
 }

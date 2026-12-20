@@ -48,6 +48,7 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
 
     // Room (local SQLite database)
     implementation(libs.androidx.room.runtime)
@@ -60,7 +61,12 @@ dependencies {
     // Rounded icons (Home, Headphones, Library...)
     implementation(libs.androidx.compose.material.icons.extended)
 
+    // Loads book covers from the internet
+    implementation(libs.coil.compose)
+
     testImplementation(libs.junit)
+    // The real JSON library, so unit tests can read API answers (Android's copy only works on a phone)
+    testImplementation(libs.org.json)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)
