@@ -1,23 +1,36 @@
 package com.spzgroup.spz.ui.reader
 
 import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Card
+import androidx.compose.material3.Button
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
@@ -37,15 +50,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.spzgroup.spz.data.Book
 import com.spzgroup.spz.ui.AppViewModelFactory
-import com.spzgroup.spz.ui.components.BookThumb
+import com.spzgroup.spz.ui.components.BookCover
 import com.spzgroup.spz.ui.components.Eyebrow
 import com.spzgroup.spz.ui.components.RoundIcon
 import com.spzgroup.spz.ui.formatTime
 import java.util.Locale
+import kotlin.math.roundToInt
 
 // Sleep timer choices in minutes, 0 = off. Tapping the button moves to the next one.
 private val SLEEP_OPTIONS = listOf(0, 5, 15, 30, 60)
@@ -98,7 +113,12 @@ fun AudioPlayerScreen(book: Book, factory: AppViewModelFactory, onClose: () -> U
 
         // ---------- Now playing ----------
 
-        BookThumb(title = book.title, isAudio = true, modifier = Modifier.size(160.dp))
+        BookCover(
+            title = book.title,
+            isAudio = true,
+            coverUrl = book.coverPath,
+            modifier = Modifier.size(180.dp)
+        )
 
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Eyebrow("Now listening", color = MaterialTheme.colorScheme.tertiary)
@@ -114,10 +134,34 @@ fun AudioPlayerScreen(book: Book, factory: AppViewModelFactory, onClose: () -> U
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            if (state.hasChapters) {
+                Text(
+                    "Chapter ${state.currentChapter + 1} of ${state.chapters.size}",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
         }
 
         if (state.error) {
-            Text("Could not play this file", color = MaterialTheme.colorScheme.error)
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    if (state.canStream && !state.fullyDownloaded) {
+                        "Couldn't play this chapter. Check your internet connection."
+                    } else {
+                        "Could not play this file"
+                    },
+                    color = MaterialTheme.colorScheme.error,
+                    textAlign = TextAlign.Center
+                )
+                if (state.canStream) {
+                    Button(onClick = { viewModel.retry() }) { Text("Try again") }
+                }
+            }
         }
 
         Column {
@@ -141,9 +185,14 @@ fun AudioPlayerScreen(book: Book, factory: AppViewModelFactory, onClose: () -> U
         }
 
         Row(
-            horizontalArrangement = Arrangement.spacedBy(20.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (state.hasChapters) 8.dp else 20.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (state.hasChapters) {
+                IconButton(onClick = { viewModel.previousChapter() }) {
+                    Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous chapter")
+                }
+            }
             FilledTonalButton(onClick = { viewModel.skip(-15_000) }) { Text("-15 s") }
             RoundIcon(
                 icon = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
@@ -154,6 +203,30 @@ fun AudioPlayerScreen(book: Book, factory: AppViewModelFactory, onClose: () -> U
                 onClick = { viewModel.togglePlay() }
             )
             FilledTonalButton(onClick = { viewModel.skip(15_000) }) { Text("+15 s") }
+            if (state.hasChapters) {
+                IconButton(
+                    onClick = { viewModel.nextChapter() },
+                    enabled = state.currentChapter < state.chapters.lastIndex
+                ) {
+                    Icon(Icons.Rounded.SkipNext, contentDescription = "Next chapter")
+                }
+            }
+        }
+
+        // ---------- LibriVox: offline status and chapters ----------
+
+        if (state.canStream) {
+            OfflineSection(
+                state = state,
+                onDownload = { viewModel.downloadForOffline() }
+            )
+        }
+
+        if (state.hasChapters) {
+            ChaptersSection(
+                state = state,
+                onPlay = { viewModel.playChapter(it) }
+            )
         }
 
         // ---------- Settings ----------
@@ -173,6 +246,132 @@ fun AudioPlayerScreen(book: Book, factory: AppViewModelFactory, onClose: () -> U
             pausedByFlip = state.pausedByFlip,
             onChange = { viewModel.setFlipToPause(it) }
         )
+    }
+}
+
+// Streams from the internet until every chapter is downloaded
+@Composable
+private fun OfflineSection(state: AudioUiState, onDownload: () -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            when {
+                state.fullyDownloaded -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.CloudDone, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(10.dp))
+                    Text("Downloaded · plays without internet", style = MaterialTheme.typography.bodyMedium)
+                }
+
+                state.downloading -> {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Downloading ${state.downloadedChapters} of ${state.chapters.size} chapters",
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            "${(state.downloadFraction * 100).roundToInt()}%",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                    LinearProgressIndicator(
+                        progress = { state.downloadFraction },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                else -> {
+                    Text(
+                        if (state.downloadedChapters == 0) {
+                            "Playing from the internet"
+                        } else {
+                            "${state.downloadedChapters} of ${state.chapters.size} chapters downloaded"
+                        },
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Text(
+                        "Download it to listen without internet and save mobile data.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedButton(onClick = onDownload, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Rounded.Download, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Download for offline")
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Every chapter, with the one playing now highlighted. Tap one to jump to it.
+@Composable
+private fun ChaptersSection(state: AudioUiState, onPlay: (Int) -> Unit) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column {
+            Text(
+                "Chapters",
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(start = 20.dp, top = 16.dp, bottom = 8.dp)
+            )
+            state.chapters.forEachIndexed { index, chapter ->
+                val current = index == state.currentChapter
+                val color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                if (index > 0) HorizontalDivider()
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onPlay(index) }
+                        .padding(horizontal = 20.dp, vertical = 12.dp)
+                ) {
+                    if (current && state.isPlaying) {
+                        Icon(
+                            Icons.Rounded.GraphicEq,
+                            contentDescription = "Playing",
+                            tint = color,
+                            modifier = Modifier.padding(end = 8.dp).size(20.dp)
+                        )
+                    } else {
+                        Text(
+                            "${index + 1}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (current) color else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.widthIn(min = 28.dp)
+                        )
+                    }
+                    Text(
+                        chapter.title,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = color,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(start = 4.dp)
+                    )
+                    if (chapter.downloaded) {
+                        Icon(
+                            Icons.Rounded.CloudDone,
+                            contentDescription = "Downloaded",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 6.dp).size(16.dp)
+                        )
+                    }
+                    if (chapter.durationMs > 0) {
+                        Text(
+                            formatTime(chapter.durationMs),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

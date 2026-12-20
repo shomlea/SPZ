@@ -49,7 +49,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.spzgroup.spz.data.Book
 import com.spzgroup.spz.data.DayStat
-import com.spzgroup.spz.ui.components.BookThumb
+import com.spzgroup.spz.ui.components.BookCover
 import com.spzgroup.spz.ui.components.Eyebrow
 import com.spzgroup.spz.ui.components.ProgressRing
 import com.spzgroup.spz.ui.components.RoundIcon
@@ -268,9 +268,10 @@ private fun NowReadingCard(book: Book, onOpen: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(16.dp)
         ) {
-            BookThumb(
+            BookCover(
                 title = book.title,
                 isAudio = isAudio,
+                coverUrl = book.coverPath,
                 modifier = Modifier.size(width = 64.dp, height = 92.dp)
             )
             Spacer(Modifier.width(16.dp))

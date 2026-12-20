@@ -30,8 +30,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.spzgroup.spz.ui.theme.EyebrowStyle
 
 // Small building blocks shared by several screens.
@@ -156,6 +158,28 @@ fun BookThumb(title: String, isAudio: Boolean, modifier: Modifier = Modifier) {
             style = MaterialTheme.typography.headlineLarge,
             color = letterColor
         )
+    }
+}
+
+// A book's real cover when we have one (titles from Discover), otherwise the letter placeholder.
+// The placeholder also stays visible while the image loads or if it can't be loaded.
+@Composable
+fun BookCover(
+    title: String,
+    isAudio: Boolean,
+    coverUrl: String,
+    modifier: Modifier = Modifier
+) {
+    Box(modifier = modifier.clip(MaterialTheme.shapes.small)) {
+        BookThumb(title = title, isAudio = isAudio, modifier = Modifier.matchParentSize())
+        if (coverUrl.isNotEmpty()) {
+            AsyncImage(
+                model = coverUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize()
+            )
+        }
     }
 }
 

@@ -5,8 +5,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.spzgroup.spz.data.AppRepository
 import com.spzgroup.spz.data.Book
+import com.spzgroup.spz.data.ChapterStats
 import com.spzgroup.spz.data.ImportResult
 import com.spzgroup.spz.data.Reflection
+import com.spzgroup.spz.discover.DiscoverRepository
+import com.spzgroup.spz.discover.DownloadProgress
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -17,11 +20,21 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-class LibraryViewModel(private val repository: AppRepository) : ViewModel() {
+class LibraryViewModel(
+    private val repository: AppRepository,
+    private val discover: DiscoverRepository
+) : ViewModel() {
 
     // Every title, missing ones included. The screen shows those in their own section.
     val books: StateFlow<List<Book>> =
         repository.books.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // Running downloads per book id (books and audiobooks from Discover)
+    val downloads: StateFlow<Map<Long, DownloadProgress>> = discover.downloadProgress
+
+    // How many chapters of each LibriVox audiobook are on the phone
+    val chapterStats: StateFlow<Map<Long, ChapterStats>> =
+        discover.chapterStats.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     // The title whose details dialog is open, or null when no dialog is shown
     private val _selectedBook = MutableStateFlow<Book?>(null)
@@ -61,6 +74,18 @@ class LibraryViewModel(private val repository: AppRepository) : ViewModel() {
             repository.deleteBook(book)
             _message.value = "\"${book.title}\" was deleted"
         }
+    }
+
+    // LibriVox audiobooks: download every chapter so it plays without internet
+    fun downloadForOffline(book: Book) {
+        viewModelScope.launch {
+            discover.downloadAudiobook(book.id)
+            _message.value = "Downloading \"${book.title}\""
+        }
+    }
+
+    fun cancelDownload(book: Book) {
+        viewModelScope.launch { discover.cancelDownloads(book.id) }
     }
 
     fun importBook(uri: Uri) {

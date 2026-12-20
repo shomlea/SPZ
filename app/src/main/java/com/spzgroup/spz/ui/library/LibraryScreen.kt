@@ -22,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -29,6 +30,8 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -47,14 +50,20 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.spzgroup.spz.data.Book
+import com.spzgroup.spz.data.ChapterStats
 import com.spzgroup.spz.data.Reflection
+import com.spzgroup.spz.discover.DownloadProgress
+import com.spzgroup.spz.ui.components.BookCover
 import com.spzgroup.spz.ui.components.BookThumb
 import com.spzgroup.spz.ui.components.ScreenHeader
 import com.spzgroup.spz.ui.components.SectionHeader
 import com.spzgroup.spz.ui.isAudio
+import com.spzgroup.spz.ui.isFromDiscover
 import com.spzgroup.spz.ui.kindLabel
 import com.spzgroup.spz.ui.libraryLabel
 import com.spzgroup.spz.ui.progressLabel
+import com.spzgroup.spz.ui.sourceLabel
+import kotlin.math.roundToInt
 
 // Files the picker offers. Generic data is included because some phones
 // report EPUB files that way; unsupported files are rejected after picking.
@@ -76,6 +85,8 @@ fun LibraryScreen(
     val reflections by viewModel.reflections.collectAsState()
     val message by viewModel.message.collectAsState()
     val importing by viewModel.importing.collectAsState()
+    val downloads by viewModel.downloads.collectAsState()
+    val chapterStats by viewModel.chapterStats.collectAsState()
     val context = LocalContext.current
 
     // The title waiting for the user to confirm "Delete?", or null
@@ -144,7 +155,8 @@ fun LibraryScreen(
         if (available.isEmpty() && missing.isEmpty()) {
             item {
                 Text(
-                    "Tap \"Add media\" to add a PDF, an EPUB or an audiobook from your phone.",
+                    "Tap \"Add media\" to add a PDF, an EPUB or an audiobook from your phone, " +
+                        "or find free books and audiobooks in Discover.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 8.dp)
@@ -156,8 +168,11 @@ fun LibraryScreen(
         items(available, key = { it.id }) { book ->
             BookRow(
                 book = book,
+                download = downloads[book.id],
+                stats = chapterStats[book.id],
                 onOpen = { onOpenBook(book.id) },
-                onDetails = { viewModel.selectBook(book) }
+                onDetails = { viewModel.selectBook(book) },
+                onCancelDownload = { viewModel.cancelDownload(book) }
             )
         }
 
@@ -187,9 +202,14 @@ fun LibraryScreen(
     }
 
     selectedBook?.let { book ->
+        val stats = chapterStats[book.id]
         ReflectionDialog(
             book = book,
             reflections = reflections,
+            // LibriVox titles that still stream can be saved for listening without internet
+            canDownload = stats != null && stats.downloaded < stats.total &&
+                book.downloadId == 0L && downloads[book.id] == null,
+            onDownload = { viewModel.downloadForOffline(book) },
             onSave = { text, rating -> viewModel.saveReflection(text, rating) },
             onDelete = { bookToDelete = book },
             onClose = { viewModel.selectBook(null) }
@@ -210,15 +230,23 @@ fun LibraryScreen(
 }
 
 @Composable
-private fun BookRow(book: Book, onOpen: () -> Unit, onDetails: () -> Unit) {
+private fun BookRow(
+    book: Book,
+    download: DownloadProgress?,
+    stats: ChapterStats?,
+    onOpen: () -> Unit,
+    onDetails: () -> Unit,
+    onCancelDownload: () -> Unit
+) {
     Card(onClick = onOpen, modifier = Modifier.fillMaxWidth()) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 4.dp)
         ) {
-            BookThumb(
+            BookCover(
                 title = book.title,
                 isAudio = book.isAudio(),
+                coverUrl = book.coverPath,
                 modifier = Modifier.size(width = 48.dp, height = 68.dp)
             )
             Spacer(Modifier.width(14.dp))
@@ -237,8 +265,30 @@ private fun BookRow(book: Book, onOpen: () -> Unit, onDetails: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (download != null) {
+                    // Downloading from Discover: progress and a way to stop it
+                    Text(
+                        "Downloading · ${(download.fraction * 100).roundToInt()}% ",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    LinearProgressIndicator(
+                        progress = { download.fraction },
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+                    )
+                } else if (stats != null) {
+                    Text(
+                        offlineLabel(stats),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
             }
-            TextButton(onClick = onDetails) { Text("Details") }
+            if (download != null) {
+                TextButton(onClick = onCancelDownload) { Text("Cancel") }
+            } else {
+                TextButton(onClick = onDetails) { Text("Details") }
+            }
         }
     }
 }
@@ -291,8 +341,16 @@ private fun bookDetails(book: Book): String =
     listOf(
         book.author.ifEmpty { "Unknown author" },
         if (book.isAudio()) "Audiobook" else book.format,
+        book.sourceLabel(),
         book.progressLabel()
     ).filter { it.isNotEmpty() }.joinToString(" · ")
+
+// LibriVox audiobooks play from the internet until all chapters are downloaded
+private fun offlineLabel(stats: ChapterStats): String = when (stats.downloaded) {
+    stats.total -> "Downloaded"
+    0 -> "Streams from the internet"
+    else -> "${stats.downloaded} of ${stats.total} chapters downloaded"
+}
 
 // "Find file" only offers files of the same kind as the missing one
 private fun mimeTypesFor(book: Book): Array<String> = when (book.format) {
@@ -305,6 +363,8 @@ private fun mimeTypesFor(book: Book): Array<String> = when (book.format) {
 private fun ReflectionDialog(
     book: Book,
     reflections: List<Reflection>,
+    canDownload: Boolean,
+    onDownload: () -> Unit,
     onSave: (String, Int) -> Unit,
     onDelete: () -> Unit,
     onClose: () -> Unit
@@ -318,6 +378,14 @@ private fun ReflectionDialog(
         title = { Text(book.title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (canDownload) {
+                    OutlinedButton(onClick = onDownload, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Rounded.Download, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Download for offline")
+                    }
+                }
+
                 Text("How did this ${book.kindLabel()} stay with you?")
 
                 // Tap a star to set the rating
@@ -388,8 +456,13 @@ private fun ConfirmDeleteDialog(book: Book, onConfirm: () -> Unit, onDismiss: ()
         title = { Text("Delete \"${book.title}\"?") },
         text = {
             Text(
-                "This ${book.kindLabel()} will be removed from your library, together with its " +
+                if (book.isFromDiscover()) {
+                    "This ${book.kindLabel()} will be removed from your library, together with its " +
+                        "notes, reflections and downloaded files. You can get it again from Discover."
+                } else {
+                    "This ${book.kindLabel()} will be removed from your library, together with its " +
                         "notes and reflections. The original file on your phone is not affected."
+                }
             )
         },
         confirmButton = {

@@ -11,6 +11,8 @@
         android:name="android.permission.SCHEDULE_EXACT_ALARM"
         android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <!-- Discover: search the free catalogs, download books and stream audiobooks -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <application
         android:name=".SpzApplication"
@@ -46,6 +48,15 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Discover: the system tells us when a book or chapter finished downloading -->
+        <receiver
+            android:name=".discover.DownloadReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.DOWNLOAD_COMPLETE" />
             </intent-filter>
         </receiver>
     </application>

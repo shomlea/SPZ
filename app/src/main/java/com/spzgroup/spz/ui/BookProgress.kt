@@ -9,6 +9,19 @@ fun Book.isAudio(): Boolean = mediaType == Book.AUDIOBOOK
 // "book" or "audiobook", for texts like "Delete audiobook"
 fun Book.kindLabel(): String = if (isAudio()) "audiobook" else "book"
 
+// True for titles downloaded from Discover
+fun Book.isFromDiscover(): Boolean = source.isNotEmpty()
+
+// "Project Gutenberg", "LibriVox", or "" for files the user added
+fun Book.sourceLabel(): String = when (source) {
+    Book.SOURCE_GUTENBERG -> "Project Gutenberg"
+    Book.SOURCE_LIBRIVOX -> "LibriVox"
+    else -> ""
+}
+
+// A Gutenberg book whose EPUB hasn't arrived yet
+fun Book.isStillDownloading(): Boolean = downloadId != 0L && filePath.isEmpty()
+
 // "1 book", "3 books", "1 audiobook"... Empty when the count is 0.
 fun countLabel(count: Int, word: String): String = when (count) {
     0 -> ""
